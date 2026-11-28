@@ -214,7 +214,8 @@ def run_all(workers, shard=0, shards=1):
     """Shard 0 collects and prepares; every shard fits jobs[shard::shards]; the last to finish writes COMPLETE.json."""
     ROOT.mkdir(parents=True, exist_ok=True); p = panel()
     while not all(extraction_complete(p, m) for m in MODELS):
-        save(ROOT/'status.json', dict(stage='waiting_for_extraction', assets={m: len(list((SCR/'raw'/'embeddings'/m).glob('asset_*.npz')))
+        if shard == 0:                                     # one writer: shards share status.json's temp name
+          save(ROOT/'status.json', dict(stage='waiting_for_extraction', assets={m: len(list((SCR/'raw'/'embeddings'/m).glob('asset_*.npz')))
                                                                               for m in MODELS}, time=time.time()))
         time.sleep(300)
     if shard == 0:
