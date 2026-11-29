@@ -115,12 +115,14 @@ def fit_one(cid,asset,family,variant,c,phases,entry,p,amp,heartbeat,cache_info):
     residual=variant=='mlp_residual'
     selection=S.Inputs(c['selection'],phases['selection']['logits'],phases['selection'])
     trials=M.sample_trials(cid,family,asset,TRIALS);records=[]
-    for hp in trials:
+    for trial_index,hp in enumerate(trials):
         if variant=='scaled_l1':hp=dict(hp,seq_len=1)
         try:
             net,info=S.train(family,selection,hp,step[rows['tr']],y[rows['tr']],MAX_EPOCHS,
                 val=(step[rows['va']],y[rows['va']]),residual=residual,amp=amp,heartbeat=heartbeat)
             records.append(dict(hp=hp,**info));del net
+            print('TRIAL',cid,asset,family,variant,trial_index+1,'best_epoch',info['best_epoch'],flush=True)
+            E.save(ROOT/'progress'/f'{cid}_{asset}_{family}_{variant}.json',dict(stage='selecting',completed_trials=trial_index+1,expected_trials=TRIALS,best_val_mse=min(r['best_val_mse'] for r in records if 'error' not in r),time=time.time()))
         except (FloatingPointError,RuntimeError) as error:
             if 'out of memory' in str(error).lower():raise
             records.append(dict(hp=hp,error=str(error)))
