@@ -4276,6 +4276,14 @@ STUDIES["E238"] = {
  "artifact_root":"results/reports/crypto/e238_bounded_mlp",
 }
 
+STUDIES["E239"] = {
+ "title":"Per-asset LSTM and Transformer with sigmoid regression head on full uncompressed design-C TSFM states",
+ "idea":"User asks to try the E236 inputs with an LSTM network per asset and a Transformer per asset, each tuned from scratch per asset, with a sigmoid regression head, on full uncompressed design C (no PCA). Inputs: the seven E218 explicit C matrices (/scratch/danielco/e218_asset_ktz_states/inputs/cXX/{selection,final}.npy, one row per date = 296-asset vocabulary x 512-1024 standardized H; c00/c01 Chronos2 cross_section/rolling, c02/c03 t0 cross_section/rolling, c04 TabPFN-TS asset, c05/c06 Timestral cross_section/robust). Input sequence for a row at date s = C rows of the L calendar steps ending at s (zeros before history start). Per-step linear projection of the full C row learned inside each per-asset network (computed once per unique date in a batch). Sigmoid output in [0,1], output weights init gain 0.001, bias logit(asset training-target mean), MSE loss on target_binned_return_20. Original E206/E218 splits/rows: 20 random trials per asset per family on train (selection-phase C) scored by validation MSE with early stopping; refit on final_fit rows (final-phase C) for the selected trial's best epoch count; predict E218 test rows. 7 configs x 2 families = 14 portfolios, ~180 assets each; scored with E236 code on the identical 40,652 common keys/297 dates against the 21 E236 rows, table sorted by payout, cumulative curves, PDF/CSV. GPU, one card per host (--gpu-slots 1), lock-file asset queue with atomic per-asset checkpoints. Inherited source-vintage/pretraining caveats; historical standalone comparison only. OUTSIDE results/metrics: results/reports/crypto/e239_asset_seq_sigmoid/; scratch /scratch/danielco/e239_asset_seq_sigmoid/.",
+ "runner":"experiments/e239_asset_seq_sigmoid.py", "prefix":"e239_", "scout_prefix":None,
+ "models":["lstm_sigmoid","transformer_sigmoid"], "expected_arms":14,
+ "artifact_root":"results/reports/crypto/e239_asset_seq_sigmoid",
+}
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

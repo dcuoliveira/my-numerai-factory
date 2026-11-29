@@ -1,0 +1,5 @@
+# E239: per-asset LSTM / Transformer sigmoid heads on full design C. One GPU card per worker.
+#   python3 -m src.cluster run --jobs experiments/e239_asset_seq_sigmoid.jobs --gpu-slots 1
+cores=1 ram=12 gpu=1 name=e239_w0 -- python3 experiments/e239_asset_seq_sigmoid.py worker --offset 0
+cores=1 ram=12 gpu=1 name=e239_w1 -- python3 experiments/e239_asset_seq_sigmoid.py worker --offset 2
+cores=1 ram=12 gpu=1 name=e239_w2 -- python3 experiments/e239_asset_seq_sigmoid.py worker --offset 4
