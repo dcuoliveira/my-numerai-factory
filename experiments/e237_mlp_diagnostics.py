@@ -93,6 +93,22 @@ def generate(role,row,p,config):
     root=ROOT/role
     frame,stats,info=reconstruct(role,row,p,config)
     frame['date']=pd.to_datetime(frame.date);stats['asset']=stats.asset.astype(str)
+    # Confirm surprising training errors independently of the batched projection.
+    check_path=root/'native_training_checks.json'
+    if not check_path.exists():
+        phi=np.load(info['input_matrix'],mmap_mode='r');checks=[]
+        ordered=stats.sort_values('train_mse')
+        for k in [0,len(ordered)//2,len(ordered)-1]:
+            asset=ordered.iloc[k].asset
+            record=json.loads((SOURCE/'fits'/row.tag/'assets'/f'{asset}.json').read_text())
+            ids=np.asarray(record['final_rows'],int)[np.linspace(0,len(record['final_rows'])-1,12,dtype=int)]
+            state=joblib.load(SOURCE_SCR/'models'/row.tag/f'asset_{asset}.joblib')
+            query=np.asarray(phi[p.loc[ids,'step'].to_numpy()],float)[:,state['columns']]
+            native=state['estimator'].predict(query)
+            projected=frame.set_index('row').loc[ids,'prediction'].to_numpy()
+            np.testing.assert_allclose(native,projected,rtol=1e-7,atol=1e-7)
+            checks.append(dict(asset=asset,rows=ids.tolist(),max_error=float(np.max(np.abs(native-projected)))))
+        E.save(check_path,dict(assets=checks,selection='Low/median/high training-MSE assets; 12 training rows each'))
     train=frame[frame['sample'].eq('final-fit training')];test=frame[frame['sample'].eq('common test')]
     daily=[];scored=[]
     for date,g in test.groupby('date',sort=True):
@@ -202,7 +218,8 @@ def generate(role,row,p,config):
           +f'Effective final batch sizes: {int(stats.effective_final_batch.min())}–{int(stats.effective_final_batch.max())}; median parameters/row: {stats.parameters_per_training_row.median():,.0f}.\n'
           +'Original sklearn settings: Adam, identity activations, max_iter=200, seed=0; actual epoch count was not recorded.\n'
           +f'Native pipeline/affine reconstruction verified; maximum source forecast discrepancy {info["max_prediction_replay_error"]:.3g}.\n\n'
-          +'Interpretation: this report measures final-fit calibration, generalization gaps and original selection outcomes.\n'
+          +f'Measured training MSE={train_summary["mse"]:.4g}; target variance={train_summary["target_std"]**2:.4g}: errors are large even on training data.\n'
+          +'Rank-based payout and raw prediction calibration measure different properties; positive payout does not imply low MSE.\n'
           +'Large errors or output ranges alone cannot establish gradient explosions, overfitting onset, or inadequate epochs.\n'
           +'Original epoch loss/gradient traces would require a separately labelled instrumented training replay.\n'
           +'Selection-stage validation includes a different fit than the final model; final-fit validation-period outputs are in-sample.\n'
