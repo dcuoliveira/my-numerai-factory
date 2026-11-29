@@ -47,3 +47,18 @@ def test_monitoring_never_controls_fit_and_outputs_are_bounded():
     np.testing.assert_allclose(p,a._identity_prediction(q),atol=1e-14)
     assert len(a.trace_)==a.n_iter_+1 and len(a.query_snapshots_)==len(a.trace_)
     assert len(a.gradient_trace_)==a.n_iter_ and not hasattr(a,'_diag_train_X')
+
+
+def test_checkpoint_retains_prediction_without_optimizer_buffers(tmp_path):
+    import joblib
+    from sklearn.pipeline import Pipeline
+    from src.prediction.models import ScaleContinuousOnly
+    rng=np.random.default_rng(38);x=rng.normal(size=(32,6));y=rng.random(32)
+    scaler=ScaleContinuousOnly().fit(x);scaled=scaler.transform(x)
+    m=SigmoidMLPRegressor(hidden_layer_sizes=(3,),activation='identity',random_state=0,max_iter=3).fit(scaled,y)
+    expected=m.predict(scaled)
+    for name in ['_optimizer','_best_coefs','_best_intercepts','train_snapshots_','query_snapshots_']:m.__dict__.pop(name,None)
+    path=tmp_path/'model.joblib';joblib.dump(dict(estimator=Pipeline([('scale',scaler),('mlp',m)]),columns=np.arange(6)),path)
+    actual=joblib.load(path)['estimator'].predict(x)
+    np.testing.assert_array_equal(actual,expected)
+    assert len(m.loss_curve_)==m.n_iter_ and len(m.trace_)==m.n_iter_+1
