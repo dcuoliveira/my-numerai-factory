@@ -103,7 +103,7 @@ def report(root,scratch,plan):
         fresh=pd.concat([pd.read_parquet(root/'fits'/role/'assets'/r['asset']/'predictions.parquet') for r in records],ignore_index=True)
         assert fresh.row.is_unique and set(fresh.row)==set(common.row)
         for family in ['mlp_sigmoid','mlp_ktz','ridge','lgbm_ktz']:
-            tag=role+'_'+family;source_tag=c['config']['id']+'_'+family
+            tag=role+'_'+family;source_tag=c['tag'] if family=='mlp_sigmoid' else c['config']['id']+'_'+family
             if family=='mlp_sigmoid':frame=fresh
             else:
                 directory=B.SOURCE/'fits'/c['config']['source'] if family=='ridge' else B.ROOT/'fits'/source_tag
