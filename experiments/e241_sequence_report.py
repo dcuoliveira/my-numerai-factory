@@ -59,7 +59,7 @@ def report():
     replay=0.
     for row in table[table.variant.eq('reference')].itertuples():
         for field in ['corr','mmc','payout','sharpe.p','maxdd.p','mse']:
-            a=getattr(row,field.replace('.','_')) if False else table.set_index('tag').loc[row.tag,field]
+            a=table.set_index('tag').loc[row.tag,field]
             b=references.loc[row.tag,field];np.testing.assert_allclose(a,b,rtol=0,atol=1e-9);replay=max(replay,abs(a-b))
     pay=.1*scores[:,:,0]+scores[:,:,1];tags=[s['tag'] for s in streams]
     for reference in ['old_sequence','mlp_sigmoid']:
@@ -81,7 +81,8 @@ def report():
         diag.append(dict(tag=s['tag'],assets=len(rs),median_refit_epochs=np.median([r['refit_epochs'] for r in rs]),
             zero_correction_share=np.mean([r['refit_epochs']==0 for r in rs]),median_optimizer_updates=np.median([r['refit_optimizer_updates'] for r in rs]),
             median_train_mse=np.median([r['final_fit_mse'] for r in rs]),median_test_pred_std=np.median([r['test_pred_std'] for r in rs])))
-    pd.DataFrame(diag).to_csv(root/'training_summary.csv',index=False)
+    training=pd.DataFrame(diag)
+    training.to_csv(root/'training_summary.csv',index=False)
     pretty={'ridge':'Ridge','lgbm_ktz':'LightGBM','mlp_sigmoid':'MLP sigmoid','lstm':'LSTM','transformer':'Transformer'}
     variant_names={'reference':'original','scaled_seq':'scaled sequence','scaled_l1':'scaled L=1','mlp_residual':'MLP + temporal correction'}
     def label(s):return pretty[s['learner']]+' / '+variant_names[s['variant']]
@@ -102,6 +103,13 @@ def report():
         for cid in R.IDS:page(table[table.config.eq(cid)],cid+' — all matched alternatives; descending payout')
         new=table[table.variant.ne('reference')].sort_values('payout',ascending=False)
         page(new,'E241 — new models only; descending payout')
+        fig,ax=plt.subplots(figsize=(16,10));ax.axis('off');ax.set_title('Training and stopping summary — medians over assets')
+        cols=['tag','assets','median_refit_epochs','zero_correction_share','median_optimizer_updates','median_train_mse','median_test_pred_std']
+        text=[[str(r['tag'])]+[f'{r[k]:.5g}' for k in cols[1:]] for _,r in training.iterrows()]
+        t=ax.table(cellText=text,colLabels=cols,loc='center');t.auto_set_font_size(False);t.set_fontsize(7.5);t.scale(1,1.8)
+        fig.text(.04,.06,'Zero epochs are valid only for the residual variant: the existing sigmoid MLP is retained exactly. Training MSE is in-sample.
+Epochs and optimizer updates describe different compute quantities; query labels do not select either.',fontsize=9)
+        pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
         for cid in R.IDS:
             fig,ax=plt.subplots(figsize=(16,10))
             for j,s in enumerate(streams):

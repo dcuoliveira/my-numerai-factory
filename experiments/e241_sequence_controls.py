@@ -62,7 +62,7 @@ def prepare():
         E.save(ROOT/'plan.json',plan);E.save(ROOT/'status.json',dict(stage='pinning_inputs',pinned_configs=list(plan),time=time.time()))
     assert len(plan)==3
     E.save(ROOT/'PREPARED.json',dict(experiment='E241',panel_sha256=E.sha(ROOT/'panel.parquet'),common_keys_sha256=E.sha(ROOT/'common_keys.parquet'),
-        code_sha256=E.sha(REPO/'src/analysis/sequence_sigmoid_controls.py'),runner_sha256=E.sha(Path(__file__)),
+        code_sha256=E.sha(REPO/'src/analysis/sequence_sigmoid_controls.py'),runner_sha256=E.sha(Path(__file__)),source_engine_sha256=E.sha(Path(M.__file__)),
         configs=IDS,variants=VARIANTS,portfolios=18,asset_fits=3240,selection_baselines=540,trials=TRIALS,max_epochs=MAX_EPOCHS,
         defaults='Existing H standardizations/design C preserved; extra scaler uses own eligible fit rows, never validation/query rows',
         residual='Frozen per-asset sigmoid MLP logit plus zero-initialized sequence correction. Selection MLP fit on selection train only; final MLP reused from E238/E240.',
@@ -154,6 +154,8 @@ def worker(offset):
     import torch
     prepared=json.loads((ROOT/'PREPARED.json').read_text())
     assert prepared['code_sha256']==E.sha(REPO/'src/analysis/sequence_sigmoid_controls.py')
+    assert prepared['panel_sha256']==E.sha(ROOT/'panel.parquet')
+    assert prepared['source_engine_sha256']==E.sha(Path(M.__file__))
     torch.set_num_threads(int(os.getenv('NMR_SLOT_CORES','2')))
     assert torch.cuda.is_available()
     device=torch.device('cuda');amp=torch.cuda.get_device_capability(0)[0]>=7

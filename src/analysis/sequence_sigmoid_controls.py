@@ -1,8 +1,6 @@
 """E241 matched-input sequence controls and a frozen sigmoid-MLP logit skip."""
-import copy
 import numpy as np
 from scipy.special import expit
-from sklearn.neural_network import MLPRegressor
 from src.prediction.models import ScaleContinuousOnly
 from src.prediction.bounded_mlp import SigmoidMLPRegressor
 
@@ -117,7 +115,7 @@ def train(family,inputs,hp,steps,y,epochs,val=None,residual=False,amp=False,hear
     scaler=torch.amp.GradScaler(inputs.device.type,enabled=amp)
     yt=torch.as_tensor(y,dtype=torch.float32,device=inputs.device)
     win=windows(steps,hp['seq_len'],inputs.pad)
-    best=np.inf;best_epoch=0;vc=[];tc=[];grad=[];updates=0
+    best=np.inf;best_epoch=0;vc=[];tc=[];grad=[];updates=0;attempts=0
     initial=None
     if val is not None:
         p=predict(net,inputs,val[0],hp,residual,amp)
@@ -135,8 +133,9 @@ def train(family,inputs,hp,steps,y,epochs,val=None,residual=False,amp=False,hear
             if not torch.isfinite(loss):raise FloatingPointError('nonfinite training loss')
             opt.zero_grad(set_to_none=True);scaler.scale(loss).backward();scaler.unscale_(opt)
             norm=torch.stack([p.grad.detach().float().norm() for p in net.parameters() if p.grad is not None]).norm()
-            gn.append(float(norm));scaler.step(opt);scaler.update()
-            total+=float(loss.detach())*len(b);updates+=1
+            gn.append(float(norm));old_scale=scaler.get_scale();scaler.step(opt);scaler.update()
+            updates+=int(not amp or scaler.get_scale()>=old_scale);attempts+=1
+            total+=float(loss.detach())*len(b)
         tc.append(total/len(steps));grad.append(float(np.median(gn)))
         if val is not None:
             p=predict(net,inputs,val[0],hp,residual,amp);mse=float(np.mean((p-val[1])**2));vc.append(mse)
@@ -144,4 +143,4 @@ def train(family,inputs,hp,steps,y,epochs,val=None,residual=False,amp=False,hear
             elif epoch-best_epoch>=patience:break
         if heartbeat:heartbeat()
     return net,dict(train_mse=tc,val_mse=vc,best_val_mse=best,best_epoch=best_epoch,
-                    initial_val_mse=initial,gradient_median=grad,optimizer_updates=updates)
+                    initial_val_mse=initial,gradient_median=grad,optimizer_updates=updates,attempted_updates=attempts)
