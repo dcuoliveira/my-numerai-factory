@@ -4268,6 +4268,14 @@ STUDIES["E237"] = {
  "artifact_root":"results/reports/crypto/e237_mlp_diagnostics",
 }
 
+STUDIES["E238"] = {
+ "title":"Native sklearn sigmoid/MSE heads with training-mean initialization on E237 best/worst H inputs",
+ "idea":"User approves testing bounded regression output: sigmoid prediction in[0,1], output weights gain0.001, bias logit(asset final-fit training target mean). Two fixed E237 input groups: t0/cross_section/C and Chronos2/cross_section/C. Fresh independent per-asset fits for all180 heads/group (360 total), no retuning: reuse each original E218 selected hidden identity architecture/alpha/lr/batch, exact original final-fit rows, fitted scaler/column mask, own hashed C copy, same sklearn hidden initialization/Adam/train-loss stopping/max_iter200. Native MLP subclass applies the required sigmoid derivative to squared-error output delta, leaving sklearn training intact. Query labels are observation-only telemetry, proven unable to change updates/stopping; no best-test-epoch selection. Log epoch0 and actual epochs, regularized running/fixed losses, train/test MSE/Pearson/spread/saturation, per-update/layer gradient norms and weight norms, epoch test predictions. Retain final neural weights and scalers (exclude optimizer moment buffers/initial duplicate weights); per-asset atomic recovery. Compare two bounded portfolios to old MLP/ridge/LightGBM references (8 rows total) on E23640652 common rows/297 dates, full-panel baseline rank-slot routing, PDF/CSV/cumulative plots and training diagnostics. Head and initializer are a treatment package, not separately identified effects. Post-hoc group selection and inherited source vintage/pretraining caveats, no live/production or native-feature marginal claim. OUTSIDE results/metrics: results/reports/crypto/e238_bounded_mlp/; scratch /scratch/danielco/e238_bounded_mlp/. Default30percent CPU admission,4cores/24GiB per worker,4 shards per group; no GPU.",
+ "runner":"experiments/e238_bounded_mlp.py", "prefix":"e238_", "scout_prefix":None,
+ "models":["mlp_sigmoid","mlp_ktz","ridge","lgbm_ktz"], "expected_arms":8,
+ "artifact_root":"results/reports/crypto/e238_bounded_mlp",
+}
+
 if __name__ == "__main__":
     raise SystemExit(main())
 
