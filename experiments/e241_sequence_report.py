@@ -107,8 +107,7 @@ def report():
         cols=['tag','assets','median_refit_epochs','zero_correction_share','median_optimizer_updates','median_train_mse','median_test_pred_std']
         text=[[str(r['tag'])]+[f'{r[k]:.5g}' for k in cols[1:]] for _,r in training.iterrows()]
         t=ax.table(cellText=text,colLabels=cols,loc='center');t.auto_set_font_size(False);t.set_fontsize(7.5);t.scale(1,1.8)
-        fig.text(.04,.06,'Zero epochs are valid only for the residual variant: the existing sigmoid MLP is retained exactly. Training MSE is in-sample.
-Epochs and optimizer updates describe different compute quantities; query labels do not select either.',fontsize=9)
+        fig.text(.04,.06,'Zero epochs are valid only for the residual variant: the existing sigmoid MLP is retained exactly. Training MSE is in-sample.\nEpochs and optimizer updates describe different compute quantities; query labels do not select either.',fontsize=9)
         pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
         for cid in R.IDS:
             fig,ax=plt.subplots(figsize=(16,10))
