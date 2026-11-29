@@ -15,6 +15,7 @@ import sys
 import time
 import traceback
 
+import joblib
 import numpy as np
 import pandas as pd
 import sklearn
@@ -82,6 +83,23 @@ def fit(cid,shard):
     assert prepared['common_keys_hash']==E.sha(M.RESULTS/'common_keys.parquet')
     entry=json.loads((ROOT/'plan.json').read_text())[cid]
     assert entry['matrix_hash']==E.sha(entry['matrix'])
+    # Replay a representative original head per shard, independently checking
+    # that the pinned matrix/scaler/columns reproduce E218's stored forecasts.
+    asset=sorted(entry['assets'])[shard::SHARDS][0]
+    panel=pd.read_parquet(ROOT/'panel.parquet',columns=['row','ucid','step'])
+    common_rows=pd.read_parquet(ROOT/'common_keys.parquet',columns=['row']).row
+    query=panel.loc[panel.row.isin(common_rows)&panel.ucid.astype(str).eq(asset)].head(3)
+    state=joblib.load(entry['assets'][asset]['checkpoint'])
+    phi=np.load(entry['matrix'],mmap_mode='r')
+    x=np.asarray(phi[query.step.to_numpy()][:,state['columns']],float)
+    actual=state['estimator'].predict(x)
+    source=B.ROOT/'fits'/entry['tag']/'predictions.parquet'
+    expected=pd.read_parquet(source).set_index('row').prediction.reindex(query.row).to_numpy()
+    assert len(query)==3 and np.isfinite(expected).all()
+    np.testing.assert_allclose(actual,expected,rtol=1e-6,atol=1e-6)
+    E.save(ROOT/'preflight'/f'{cid}_{shard}.json',dict(asset=asset,rows=query.row.tolist(),
+        original_prediction_replay_max_error=float(np.max(np.abs(actual-expected))),source_prediction_sha256=E.sha(source)))
+    del state,phi,x,panel
     M.ROOT,M.SCR=ROOT,SCR
     M.SHARDS=SHARDS
     M.fit(cid,shard)
