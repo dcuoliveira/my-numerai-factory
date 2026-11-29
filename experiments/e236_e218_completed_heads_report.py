@@ -1,4 +1,4 @@
-"""E236: compare E218 MLP/LGB, seven E206 ridges and two completed E238 sigmoid MLPs."""
+"""E236: compare E218 MLP/LGB, seven E206 ridges and E238/E240 sigmoid MLPs."""
 import json
 import shutil
 import sys
@@ -56,7 +56,13 @@ def main(additional_sigmoid=None):
     sigmoid_plan=json.loads((SIGMOID/'plan.json').read_text())
     sigmoid_tags={}
     sigmoid_entries=[dict(root=str(SIGMOID),config=sigmoid_plan[role]['config'],source_tag=role+'_mlp_sigmoid') for role in ['best','worst']]
-    sigmoid_entries+=list(additional_sigmoid or [])
+    if additional_sigmoid is None:
+        extension=REPO/'results/reports/crypto/e240_remaining_sigmoid_mlp'
+        additional_sigmoid=[]
+        if (extension/'COMPLETE.json').exists():
+            extension_plan=json.loads((extension/'plan.json').read_text())
+            additional_sigmoid=[dict(root=str(extension),config=item['config'],source_tag=cid+'_mlp_sigmoid') for cid,item in extension_plan.items()]
+    sigmoid_entries+=list(additional_sigmoid)
     assert len({entry['config']['id'] for entry in sigmoid_entries})==len(sigmoid_entries)
     for entry in sigmoid_entries:
         c=entry['config'];tag=c['id']+'_mlp_sigmoid'
