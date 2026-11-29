@@ -24,7 +24,7 @@ REPORT_FAMILIES=FAMILIES+['mlp_sigmoid']
 ARCHIVE=ROOT/'archive/pre_sigmoid_20261129'
 
 
-def main():
+def main(additional_sigmoid=None):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -55,9 +55,12 @@ def main():
     # Append only; E239 consumes the original 21 forecast columns in this order.
     sigmoid_plan=json.loads((SIGMOID/'plan.json').read_text())
     sigmoid_tags={}
-    for role in ['best','worst']:
-        c=sigmoid_plan[role]['config'];tag=c['id']+'_mlp_sigmoid'
-        source_tag=role+'_mlp_sigmoid';directory=SIGMOID/'fits'/source_tag
+    sigmoid_entries=[dict(root=str(SIGMOID),config=sigmoid_plan[role]['config'],source_tag=role+'_mlp_sigmoid') for role in ['best','worst']]
+    sigmoid_entries+=list(additional_sigmoid or [])
+    assert len({entry['config']['id'] for entry in sigmoid_entries})==len(sigmoid_entries)
+    for entry in sigmoid_entries:
+        c=entry['config'];tag=c['id']+'_mlp_sigmoid'
+        source_tag=entry['source_tag'];source_root=Path(entry['root']);directory=source_root/'fits'/source_tag
         assert (directory/'COMPLETE.json').exists(),directory
         path=directory/'predictions.parquet';frame=pd.read_parquet(path)
         assert frame.row.is_unique and set(frame.row)<=set(base.row)
@@ -66,8 +69,8 @@ def main():
         columns.append(values)
         streams.append(dict(tag=tag,learner='mlp_sigmoid',foundation=c['model'],standardization=c['norm'],design='C'))
         provenance.append(dict(tag=tag,source=str(path),sha256=E.sha(path)))
-        sigmoid_tags[tag]=source_tag
-    raw=np.column_stack(columns);nmodels=len(streams);assert nmodels==23
+        sigmoid_tags[tag]=(source_root,source_tag)
+    raw=np.column_stack(columns);nmodels=len(streams);assert nmodels==21+len(sigmoid_entries)
     np.testing.assert_array_equal(base.row.to_numpy(),previous_forecasts['row'])
     np.testing.assert_array_equal(raw[:,:21],previous_forecasts['raw'])
     mask_path=Path('/scratch/danielco/e206_momentum3_tsfm/portfolios')/configs[0]['source']/'common'
@@ -115,9 +118,9 @@ def main():
     pd.DataFrame(full).to_parquet(ROOT/'full_panel_routed_daily_scores.parquet',index=False)
     table=pd.DataFrame(streams).assign(score_dates=len(dates),mean_coverage=np.mean(counts),rank_ic=np.mean(ics,axis=0),mse=np.mean(mse,axis=0),**metrics(scores))
     table=table.sort_values(['payout','tag'],ascending=[False,True]).reset_index(drop=True)
-    sigmoid_reference=pd.read_csv(SIGMOID/'all_model_window_rows.csv').set_index('tag')
     sigmoid_replay=0.
-    for tag,source_tag in sigmoid_tags.items():
+    for tag,(source_root,source_tag) in sigmoid_tags.items():
+        sigmoid_reference=pd.read_csv(source_root/'all_model_window_rows.csv').set_index('tag')
         fields=['corr','mmc','payout','sharpe.p','maxdd.p','mse']
         actual=table.set_index('tag').loc[tag,fields].to_numpy(float)
         expected=sigmoid_reference.loc[source_tag,fields].to_numpy(float)
@@ -140,21 +143,21 @@ def main():
             t.auto_set_font_size(False);t.set_fontsize(9);t.scale(1,1.7)
             for (row,col),cell in t.get_celld().items():
                 if row==0:cell.set_facecolor('#dce7f0');cell.set_text_props(weight='bold')
-            fig.text(.07,.07,'Same 40,652 asset/date keys; 297 score dates; mean coverage 136.875 assets/date; all inputs use design C.\nH-only downstream inputs derived from momentum3, without raw momentum appended. Target: 20-day binned return.\nPayout = 0.1 CORR + historical-meta proxy MMC. sharpe.p = mean/std daily payout (unannualized); maxdd.p = additive payout drawdown.\nTwo E238 sigmoid heads use fixed original hyperparameters and sklearn-initialized hidden layers; no additional tuning.\nHistorical comparison; inherited data-vintage/pretraining limits and differing original tuning budgets. No production or native-feature marginal claim.',fontsize=9)
+            fig.text(.07,.07,'Same 40,652 asset/date keys; 297 score dates; mean coverage 136.875 assets/date; all inputs use design C.\nH-only downstream inputs derived from momentum3, without raw momentum appended. Target: 20-day binned return.\nPayout = 0.1 CORR + historical-meta proxy MMC. sharpe.p = mean/std daily payout (unannualized); maxdd.p = additive payout drawdown.\nSigmoid heads use fixed original hyperparameters and sklearn-initialized hidden layers; no additional tuning.\nHistorical comparison; inherited data-vintage/pretraining limits and differing original tuning budgets. No production or native-feature marginal claim.',fontsize=9)
             pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
-        table_page(table,'E236 — E218 MLP / LightGBM, E206 ridge and E238 sigmoid MLP; descending payout')
+        table_page(table,'E236 — MLP / LightGBM, ridge and sigmoid MLP; descending payout')
         for family in REPORT_FAMILIES:
             subset=table[table.learner.eq(family)]
             table_page(subset,pretty[family]+f' — {len(subset)} H configurations, descending payout')
         fig,ax=plt.subplots(figsize=(16,11))
         for j,label in enumerate(labels):ax.plot(dates,pay[:,j].cumsum(),label=label,lw=1.2)
-        ax.set(title='All 23 standalone models — individual colors',ylabel='Cumulative payout score',xlabel='Score date');ax.grid(alpha=.2)
+        ax.set(title=f'All {nmodels} standalone models — individual colors',ylabel='Cumulative payout score',xlabel='Score date');ax.grid(alpha=.2)
         ax.legend(loc='upper center',bbox_to_anchor=(.5,-.08),ncol=3,fontsize=8)
         fig.savefig(ROOT/'cumulative_payout.png',dpi=150,bbox_inches='tight');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
         fig,ax=plt.subplots(figsize=(16,11));colors={'ridge':'#1773af','mlp_ktz':'#d57800','lgbm_ktz':'#23833c','mlp_sigmoid':'#8b45b5'};styles=['-','--',':','-.',(0,(4,1,1,1)),(0,(6,2)),(0,(1,1))]
         styles_by_config={c['id']:styles[i] for i,c in enumerate(configs)}
         for j,s in enumerate(streams):ax.plot(dates,pay[:,j].cumsum(),label=labels[j],color=colors[s['learner']],linestyle=styles_by_config[s['tag'].split('_')[0]],lw=1.3)
-        ax.set(title='All 23 models — color by learner; line style by H configuration',ylabel='Cumulative payout score',xlabel='Score date');ax.grid(alpha=.2)
+        ax.set(title=f'All {nmodels} models — color by learner; line style by H configuration',ylabel='Cumulative payout score',xlabel='Score date');ax.grid(alpha=.2)
         ax.legend(loc='upper center',bbox_to_anchor=(.5,-.08),ncol=3,fontsize=8)
         fig.savefig(ROOT/'cumulative_payout_by_learner.png',dpi=150,bbox_inches='tight');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
         fig,ax=plt.subplots(figsize=(16,14));im=ax.imshow(daily.corr().to_numpy(),vmin=-1,vmax=1,cmap='RdBu_r')

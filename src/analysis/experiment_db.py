@@ -4284,6 +4284,15 @@ STUDIES["E239"] = {
  "artifact_root":"results/reports/crypto/e239_asset_seq_sigmoid",
 }
 
+STUDIES["E240"] = {
+ "title":"Sigmoid MLP completion of five remaining E218 design-C inputs",
+ "idea":"User requests sigmoid MLPs on the other missing datasets already run with original MLP and LightGBM. Five new portfolios: Chronos2/rolling/C, t0/rolling/C, TabPFN-TS/asset/C, Timestral/cross_section/C and Timestral/robust/C; 180 independently fitted asset heads per configuration, 900 fresh fits. Exact E238 native sklearn sigmoid/MSE implementation: unchanged sklearn hidden initialization, head gain0.001 and training-mean logit bias. Reuse E218-selected per-asset hyperparameters, final-fit training rows, column masks and scalers, with fresh weights and native train-loss stopping; no additional search, no query-label selection. Pin exact final design-C matrices before E218 cleanup. Retain epoch/gradient telemetry and snapshots. Same original40652 common keys and297 dates, historical-meta proxy MMC/payout/sharpe.p/maxdd.p and MSE; preserve unavailable raw predictions and verify full-panel baseline rank-slot routing. Extend E236 PDF/CSV/plots/heatmap to28 streams (seven sigmoid plus original21), retain exact historical21 column order and parity checks; E238 two completed streams are reused. Default30% shared-host CPU budget,4cores/24GiB per training worker,4 resumable shards per configuration; Vision host allowlist only. No live activity or marginal native-feature claim. OUTSIDE results/metrics: results/reports/crypto/e240_remaining_sigmoid_mlp/; scratch /scratch/danielco/e240_remaining_sigmoid_mlp/; consolidated E236 report path unchanged.",
+ "runner":"experiments/e240_remaining_sigmoid_mlp.py", "prefix":"e240_", "scout_prefix":None,
+ "models":["mlp_sigmoid"], "expected_arms":5,
+ "artifact_root":"results/reports/crypto/e240_remaining_sigmoid_mlp",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

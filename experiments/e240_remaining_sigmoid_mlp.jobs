@@ -1,0 +1,2 @@
+# E240: 900 fresh per-asset sigmoid fits on the five missing E218 C inputs.
+cores=1 ram=8 name=e240_sigmoid_supervisor -- python3 -u experiments/e240_remaining_sigmoid_mlp.py supervise
