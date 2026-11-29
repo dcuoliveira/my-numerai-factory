@@ -147,6 +147,11 @@ def finish():
                     'Historical comparison only; no live or marginal native-feature claim']))
     E.save(ROOT/'COMPLETE.json',dict(status='complete',experiment='E240',new_portfolios=5,asset_fits=900,
         report=str(comparison.ROOT/'E236_E218_MLP_LightGBM_Ridge.pdf'),time=time.time()))
+    failed=ROOT/'FAILED.json'
+    if failed.exists():
+        recovery=ROOT/'recovery';recovery.mkdir(exist_ok=True)
+        failed.replace(recovery/f'report_failure_before_recovery_{time.time_ns()}.json')
+    E.save(ROOT/'status.json',dict(stage='complete',completed_assets=900,expected_assets=900,completed_portfolios=5,time=time.time()))
 
 
 def supervise():
@@ -168,8 +173,16 @@ def supervise():
                         if unit in state['owned'] and state['owned'][unit] not in snapshots:continue
                         if state['attempts'].get(name,0)>=3:raise RuntimeError('Three failed attempts: '+name)
                         jobs.append(budget.Job(name,f'{B.PY} -u experiments/e240_remaining_sigmoid_mlp.py fit --config {cid} --shard {shard}',cores=4,ram_gb=24))
-                if all((ROOT/'shards'/f'{c}_{s}.json').exists() for c in CONFIGS for s in range(SHARDS)):
-                    E.save(ROOT/'status.json',dict(stage='scoring_and_reporting',time=time.time()));finish();break
+                reporting=all((ROOT/'shards'/f'{c}_{s}.json').exists() for c in CONFIGS for s in range(SHARDS))
+                if reporting:
+                    # Keep the strict original-score replay on its reference CPU
+                    # host; float32 power transforms differ slightly across CPUs.
+                    probes=[h for h in probes if h.name=='deepfive']
+                    name='e240_report';unit='nmr-'+name
+                    jobs=[]
+                    if unit not in active:
+                        if state['attempts'].get(name,0)>=3:raise RuntimeError('Three failed report attempts')
+                        jobs=[budget.Job(name,f'{B.PY} -u experiments/e240_remaining_sigmoid_mlp.py finish',cores=1,ram_gb=8)]
                 placements,waiting=budget.distribute(jobs,probes,share=.30)
                 # Conservative admission on RAM, including every managed job.
                 reserved={h:sum(24 for r in rows if r['state'].startswith('active')) for h,rows in snapshots.items()}
@@ -183,7 +196,7 @@ def supervise():
                         state['attempts'][placement.job.name]=state['attempts'].get(placement.job.name,0)+1
                         reserved[host.name]=reserved.get(host.name,0)+placement.job.ram_gb
                         E.save(file,state)
-                E.save(ROOT/'status.json',dict(stage='fitting',completed_assets=len(list((ROOT/'fits').glob('*/assets/*/COMPLETE.json'))),expected_assets=900,
+                E.save(ROOT/'status.json',dict(stage='scoring_and_reporting' if reporting else 'fitting',completed_assets=len(list((ROOT/'fits').glob('*/assets/*/COMPLETE.json'))),expected_assets=900,
                     waiting=[j.name for j,_ in waiting],time=time.time()))
             except (OSError,subprocess.TimeoutExpired) as error:
                 print('TRANSIENT',repr(error),flush=True)
