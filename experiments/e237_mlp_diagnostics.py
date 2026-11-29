@@ -158,6 +158,8 @@ def generate(role,row,p,config):
         fig.subplots_adjust(top=.88,bottom=.09,hspace=.36,wspace=.3)
         scat(axes[0,0],train,colors[0],'Final-fit training: fixed sample ≤10,000 rows')
         scat(axes[0,1],test,colors[1],'Common test: fixed sample ≤10,000 rows')
+        scatter_limit=max(1,float(frame.prediction.abs().max()))*1.05
+        for axis in axes[0,:2]:axis.set_ylim(-scatter_limit,scatter_limit)
         for data,color,label in zip([train,test],colors,target_labels):
             g=data.groupby(E.TARGET).prediction
             summary=g.quantile([.1,.5,.9]).unstack()
@@ -181,9 +183,11 @@ def generate(role,row,p,config):
         gs=fig.add_gridspec(2,5,left=.055,right=.97,top=.87,bottom=.1,hspace=.45,wspace=.3)
         snapshots=daily.index[np.linspace(0,len(daily)-1,5,dtype=int)]
         cohort=set.intersection(*[set(test.loc[test.date.eq(d),'ucid'].astype(str)) for d in snapshots])
+        snapshot_limit=max(1,float(test.loc[test.date.isin(snapshots)&test.ucid.astype(str).isin(cohort),'prediction'].abs().max()))*1.05
         for j,d in enumerate(snapshots):
             g=test[test.date.eq(d)&test.ucid.astype(str).isin(cohort)]
             ax=fig.add_subplot(gs[0,j]);scat(ax,g,colors[1],str(d.date())+f'\nr={pearson(g[E.TARGET],g.prediction):.3f}')
+            ax.set_ylim(-snapshot_limit,snapshot_limit)
             if j:ax.set_ylabel('')
         pivot=test.pivot(index='date',columns='ucid',values='prediction').dropna(axis=1)
         assert pivot.shape[1]>=10
@@ -191,7 +195,9 @@ def generate(role,row,p,config):
         a=fig.add_subplot(gs[1,:2]);a.plot(daily.index,daily.prediction_std/daily.target_std);a.set(yscale='log',title='Prediction spread ÷ target spread',ylabel='Test per-date ratio')
         a=fig.add_subplot(gs[1,2:4]);a.plot(daily.index,daily.pearson);a.axhline(0,c='gray',lw=.7);a.set(title='Agreement on all common test rows',ylabel='Raw Pearson r')
         a=fig.add_subplot(gs[1,4]);a.plot(pivot.index[1:],movement);a.set(yscale='symlog',title='Calendar movement\nfixed-cohort predictions',ylabel='RMS change ÷ prior spread')
-        footer(fig,f'Snapshot panels use the same {len(cohort)} assets on all five dates. Movement uses {pivot.shape[1]} assets present on every test date.\nChanges reflect new inputs to a fixed final model, not optimizer updates or training instability. Target20 is the only output; dates are not epochs.')
+        from matplotlib.dates import AutoDateLocator,DateFormatter
+        a.xaxis.set_major_locator(AutoDateLocator(minticks=2,maxticks=3));a.xaxis.set_major_formatter(DateFormatter('%b\n%Y'))
+        footer(fig,f'Snapshot panels use shared y limits and the same {len(cohort)} assets on all five dates. Movement uses {pivot.shape[1]} assets present on every test date.\nChanges reflect new inputs to a fixed final model, not optimizer updates or training instability. Target20 is the only output; dates are not epochs.')
         save(fig,pdf,'03_calendar_snapshots')
 
         fig,axes=plt.subplots(2,3,figsize=(16.5,11.7));heading(fig,'Saved selection evidence and effective affine weights — layerwise gradients/singular values cannot be recovered.')
@@ -241,7 +247,11 @@ def main():
     configs={c['id']:c for c in json.loads((SOURCE/'plan.json').read_text())}
     E.save(ROOT/'run.json',dict(host=socket.gethostname(),source_results_hash=E.sha(RESULTS/'all_model_window_rows.csv'),roles={'best':mlp.iloc[0].tag,'worst':mlp.iloc[-1].tag},training_replayed=False))
     for role,row in [('best',mlp.iloc[0]),('worst',mlp.iloc[-1])]:generate(role,row,p,configs[row.tag.split('_')[0]])
+    selected=pd.DataFrame([mlp.iloc[0],mlp.iloc[-1]]).copy()
+    selected['source_tag']=selected.tag;selected['tag']=['best','worst'];selected['n_dates']=selected.score_dates
+    selected.to_csv(ROOT/'all_model_window_rows.csv',index=False)
     E.save(ROOT/'COMPLETE.json',dict(reports=2,assets_analyzed=360,training_replayed=False,time=time.time()))
+    E.save(ROOT/'progress.json',dict(stage='complete',reports=2,time=time.time()))
 
 
 if __name__=='__main__':main()
