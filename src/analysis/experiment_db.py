@@ -4292,6 +4292,15 @@ STUDIES["E240"] = {
  "artifact_root":"results/reports/crypto/e240_remaining_sigmoid_mlp",
 }
 
+STUDIES["E241"] = {
+ "title":"Matched-scaler, length-one and frozen-MLP residual LSTM/Transformer controls",
+ "idea":"User requests stopping current E239 LSTM/Transformer workers and implementing the proposed controls on datasets with completed results. E239 Vision workers/sync and separate Westeros worker stopped; artifacts retained. Three completed inputs: c00 Chronos2/cross_section/C, c02 t0/cross_section/C, c04 TabPFN-TS/asset/C. Two sequence families x three variants x three inputs =18 fresh portfolios/3240 per-asset fits. Variants: scaled_seq (same E239 sequences5/10/20/40, matched own-training-row nonconstant mask and ScaleContinuousOnly); scaled_l1 (same scaling, sequence length1); mlp_residual (frozen sigmoid MLP logit plus zero-initialized temporal correction, validation allowed to retain epoch0). Selection-phase sigmoid baseline fit from scratch only on original train rows with fixed E218 MLP settings; final-fit baseline frozen E238/E240 source model, never used in validation selection. Extra scalers fit on eligible own-asset fitting rows only, preserving existing H standards/design C, original row sets,35-day label walls and missing-context routing. Same20 E239 trial seeds/settings per asset/family, except L override; same validation-MSE/patience15/selected-epoch refit; no forced extra epochs or query-label selection. Include selected epochs, optimizer updates, gradient traces, actual final weights, MSE, CORR/MMC/payout/sharpe.p/maxdd.p/rankIC and paired Newey-West20 deltas against original same-family E239 and sigmoid MLP. Compare33 total rows on original40652 common keys/297 dates (15 frozen references plus18 new), payout-sorted PDF/CSV, cumulative payout plots and daily-payout correlations. Three supervised Vision GPU workers, one card/host,2CPU/32GiB per worker under default30% CPU budget, GPU slot override1 per host. No new Westeros execution or live activity. OUTSIDE results/metrics: results/reports/crypto/e241_sequence_controls/; pinned inputs/baselines/models /scratch/danielco/e241_sequence_controls/; checkpoints retained on scratch. Historical post-hoc comparison with inherited source-vintage/pretraining and tuning-budget limitations.",
+ "runner":"experiments/e241_sequence_controls.py", "prefix":"e241_", "scout_prefix":None,
+ "models":["lstm_scaled_seq","lstm_scaled_l1","lstm_mlp_residual","transformer_scaled_seq","transformer_scaled_l1","transformer_mlp_residual"], "expected_arms":18,
+ "artifact_root":"results/reports/crypto/e241_sequence_controls",
+}
+
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

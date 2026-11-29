@@ -1,0 +1,2 @@
+# E241: matched scaling / L1 / frozen-MLP temporal correction; three Vision GPUs.
+cores=1 ram=8 name=e241_supervisor -- python3 -u experiments/e241_sequence_controls.py supervise
