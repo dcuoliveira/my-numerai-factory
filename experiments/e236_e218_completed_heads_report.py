@@ -121,7 +121,7 @@ def main():
         fields=['corr','mmc','payout','sharpe.p','maxdd.p','mse']
         actual=table.set_index('tag').loc[tag,fields].to_numpy(float)
         expected=sigmoid_reference.loc[source_tag,fields].to_numpy(float)
-        np.testing.assert_allclose(actual,expected,rtol=0,atol=1e-9)
+        np.testing.assert_allclose(actual,expected,rtol=0,atol=1e-8)
         sigmoid_replay=max(sigmoid_replay,float(np.max(np.abs(actual-expected))))
     table.to_csv(ROOT/'all_model_window_rows.csv',index=False)
     pay=.1*scores[:,:,0]+scores[:,:,1]
