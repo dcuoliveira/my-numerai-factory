@@ -4253,10 +4253,10 @@ STUDIES["E235"] = {
 }
 
 STUDIES["E236"] = {
- "title":"Completed E218 sklearn MLP and LightGBM versus matched E206 ridge heads",
- "idea":"User asks to report completed sklearn-initialized MLP and LightGBM together with previous ridge results while E218 CatBoost continues. Read-only comparison of21 already-fitted streams:7 H model/standardization/design-C configurations x ridge/mlp_ktz/lgbm_ktz. Same original E20640652 common keys and297 score dates; fresh CORR/MMC/payout/sharpe.p/maxdd.p/rankIC/MSE, seven ridge per-date replay assertions, explicit finite full-panel rank-slot forecasts saved separately. Combined and per-learner tables sorted descending payout, all21 cumulative payout curves in individual colors and learner colors, daily-payout correlation heatmap, PDF and CSV. No retraining, ensembles, residualization or changes to E218. Historical standalone learner comparison; original learner tuning budgets differ and source-vintage/pretraining limitations remain. OUTSIDE results/metrics: results/reports/crypto/e236_e218_completed_heads/; scratch forecasts /scratch/danielco/e236_e218_completed_heads/.",
+ "title":"Completed E218 sklearn MLP and LightGBM versus matched E206 ridge heads and E238 sigmoid MLPs",
+ "idea":"User asks to report completed sklearn-initialized MLP and LightGBM together with previous ridge results while E218 CatBoost continues. Read-only comparison of23 already-fitted streams: original7 H model/standardization/design-C configurations x ridge/mlp_ktz/lgbm_ktz, plus two completed E238 sigmoid MLPs (t0/cross_section/C and Chronos2/cross_section/C). Same original E20640652 common keys and297 score dates; fresh CORR/MMC/payout/sharpe.p/maxdd.p/rankIC/MSE, seven ridge per-date replay assertions, explicit finite full-panel rank-slot forecasts saved separately. Combined and per-learner tables sorted descending payout, all23 cumulative payout curves in individual colors and learner colors, daily-payout correlation heatmap, PDF and CSV. No retraining, ensembles, residualization or changes to E218. Historical standalone learner comparison; original learner tuning budgets differ and source-vintage/pretraining limitations remain. OUTSIDE results/metrics: results/reports/crypto/e236_e218_completed_heads/; scratch forecasts /scratch/danielco/e236_e218_completed_heads/.",
  "runner":"experiments/e236_e218_completed_heads_report.py", "prefix":"e236_", "scout_prefix":None,
- "models":["ridge","mlp_ktz","lgbm_ktz"], "expected_arms":21,
+ "models":["ridge","mlp_ktz","lgbm_ktz","mlp_sigmoid"], "expected_arms":23,
  "artifact_root":"results/reports/crypto/e236_e218_completed_heads",
 }
 
