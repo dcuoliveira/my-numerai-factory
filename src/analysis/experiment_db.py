@@ -4260,6 +4260,14 @@ STUDIES["E236"] = {
  "artifact_root":"results/reports/crypto/e236_e218_completed_heads",
 }
 
+STUDIES["E237"] = {
+ "title":"Training diagnostics for E236 best and worst sklearn identity-MLP portfolios",
+ "idea":"User supplies independent GRU diagnostic images as visual inspiration and requests two PDFs for E236 best/worst MLP. Select by E236 mean payout: t0/cross_section/C best and Chronos2/cross_section/C worst,180 independent per-asset MLP heads each. Existing artifacts only; original epoch losses/gradients/intermediate weights were not retained (identity-MLP snapshots store fitted scaler and exact affine collapse). Reconstruct final-fit training and original common test predictions for all360 heads from saved checkpoints and exact C matrices; verify against stored forecasts and E236 metrics. Show data MSE/generalization gaps, per-asset/dated correlations, prediction-target snapshots on fixed assets, spread/calibration/residual tails/calendar movement, validation candidate search diagnostics, selected hyperparameters, actual architecture parameter counts and effective coefficient context concentration. Do not fabricate epoch/gradient/gate/clip plots or confuse final-fit in-sample predictions with causal backtests. No retraining/tuning/portfolio ensemble change. OUTSIDE results/metrics: results/reports/crypto/e237_mlp_diagnostics/; scratch /scratch/danielco/e237_mlp_diagnostics/. Two standalone PDFs, CSVs, provenance/audit; original E218 training remains untouched. Inherited vintage/pretraining limitations and post-hoc selection acknowledged.",
+ "runner":"experiments/e237_mlp_diagnostics.py", "prefix":"e237_", "scout_prefix":None,
+ "models":["mlp_ktz"], "expected_arms":2,
+ "artifact_root":"results/reports/crypto/e237_mlp_diagnostics",
+}
+
 if __name__ == "__main__":
     raise SystemExit(main())
 
