@@ -46,10 +46,14 @@ def prepare():
         destination=SCR/'inputs'/f'{cid}.npy';destination.parent.mkdir(parents=True,exist_ok=True)
         # E218 can release its caches when CatBoost finishes; own a pinned copy.
         if not destination.exists():
-            temporary=destination.with_suffix('.copying')
-            shutil.copyfile(source,temporary)
-            assert E.sha(temporary)==E.sha(source)
-            temporary.replace(destination)
+            # Scratch is shared: another hard link retains immutable bytes even
+            # after E218 unlinks its completed cache, without recopying 7 GB.
+            try:os.link(source,destination)
+            except OSError:
+                temporary=destination.with_suffix('.copying')
+                shutil.copyfile(source,temporary)
+                assert E.sha(temporary)==E.sha(source)
+                temporary.replace(destination)
         width=np.load(destination,mmap_mode='r').shape[1]
         assert width%len(c['vocabulary'])==0 and len(set(c['vocabulary']))==len(c['vocabulary'])
         records={}
