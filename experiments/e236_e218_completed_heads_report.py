@@ -1,0 +1,124 @@
+"""E236: score completed E218 sklearn MLP/LGB heads against seven E206 ridges."""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import rankdata
+
+REPO=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(REPO),str(REPO/'experiments')]
+from experiments import e206_momentum3_tsfm as E
+from src.analysis.asset_momentum import route_slots
+from src.analysis.e218_ktz_report import metrics
+
+ROOT=REPO/'results/reports/crypto/e236_e218_completed_heads'
+SOURCE=REPO/'results/reports/crypto/e206_momentum3_tsfm'
+HEADS=REPO/'results/reports/crypto/e218_asset_ktz_states'
+SCR=Path('/scratch/danielco/e236_e218_completed_heads')
+FAMILIES=['ridge','mlp_ktz','lgbm_ktz']
+
+
+def main():
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    ROOT.mkdir(parents=True,exist_ok=True);SCR.mkdir(parents=True,exist_ok=True)
+    configs=json.loads((HEADS/'plan.json').read_text())
+    base=pd.read_parquet(SOURCE/'momentum_baseline.parquet').sort_values(['date','ucid']).reset_index(drop=True)
+    assert base.row.is_unique and not base[['ucid','date']].duplicated().any()
+    streams=[];columns=[];provenance=[]
+    for c in configs:
+        for family in FAMILIES:
+            tag=c['id']+'_'+family
+            directory=SOURCE/'fits'/c['source'] if family=='ridge' else HEADS/'fits'/tag
+            assert (directory/'COMPLETE.json').exists(),directory
+            path=directory/'predictions.parquet';frame=pd.read_parquet(path)
+            assert frame.row.is_unique and set(frame.row)<=set(base.row)
+            columns.append(frame.set_index('row').prediction.reindex(base.row).to_numpy(float))
+            streams.append(dict(tag=tag,learner=family,foundation=c['model'],standardization=c['norm'],design='C'))
+            provenance.append(dict(tag=tag,source=str(path),sha256=E.sha(path)))
+    raw=np.column_stack(columns);assert raw.shape[1]==21
+    mask_path=Path('/scratch/danielco/e206_momentum3_tsfm/portfolios')/configs[0]['source']/'common'
+    old=pd.read_parquet(mask_path,columns=['row','eligible']);assert old.row.is_unique
+    selected=base.row.isin(old.loc[old.eligible,'row']).to_numpy()
+    assert selected.sum()==40652 and np.isfinite(raw[selected]).all()
+    assert np.isfinite(base.loc[selected,[E.TARGET,'meta_model']].to_numpy()).all()
+    base.loc[selected,['row','ucid','symbol','date',E.TARGET,'meta_model']].to_parquet(ROOT/'common_keys.parquet',index=False)
+    coverage=base[['row','ucid','date']].copy();coverage['common']=selected
+    for j,s in enumerate(streams):coverage[s['tag']]=np.isfinite(raw[:,j])
+    coverage.to_parquet(ROOT/'coverage.parquet',index=False)
+    dates=[];scores=[];mse=[];ics=[];counts=[];routed=np.empty_like(raw);full=[]
+    replay=0.
+    references={c['id']:pd.read_parquet(SOURCE/'scores'/f'{c["source"]}_common.parquet').set_index('date') for c in configs}
+    for date,indices in base.groupby('date',sort=True).indices.items():
+        for j in range(21):routed[indices,j]=route_slots(base.baseline_rank.to_numpy()[indices],raw[indices,j])
+        b=base.iloc[indices];valid=np.isfinite(b[E.TARGET].to_numpy())&np.isfinite(b.meta_model.to_numpy())
+        if valid.sum()>=10:
+            cc,mm=E.matrix_scores(routed[indices][valid],b.loc[valid,E.TARGET].to_numpy(),b.loc[valid,'meta_model'].to_numpy())
+            for j,s in enumerate(streams):full.append(dict(date=date,tag=s['tag'],corr=cc[j],mmc=mm[j],payout=.1*cc[j]+mm[j]))
+        rows=indices[selected[indices]]
+        if not len(rows):continue
+        y=base.loc[rows,E.TARGET].to_numpy();meta=base.loc[rows,'meta_model'].to_numpy()
+        c,m=E.matrix_scores(raw[rows],y,meta)
+        for j,s in enumerate(streams):
+            if s['learner']!='ridge':continue
+            ref=references[s['tag'].split('_')[0]].loc[date]
+            assert int(ref['n'])==len(rows)
+            expected=ref[['corr','mmc']].to_numpy(float)
+            np.testing.assert_allclose([c[j],m[j]],expected,rtol=1e-6,atol=1e-8)
+            replay=max(replay,float(np.max(np.abs(np.array([c[j],m[j]])-expected))))
+        ry=rankdata(y).astype(float);ry-=ry.mean()
+        rx=rankdata(raw[rows],axis=0).astype(float);rx-=rx.mean(0)
+        denominator=np.sqrt((ry@ry)*np.sum(rx*rx,axis=0))
+        ic=np.divide(ry@rx,denominator,out=np.full(21,np.nan),where=denominator>0)
+        dates.append(date);scores.append(np.column_stack([c,m]));mse.append(np.mean((raw[rows]-y[:,None])**2,axis=0));ics.append(ic);counts.append(len(rows))
+    assert len(dates)==297 and np.isfinite(routed).all()
+    scores=np.stack(scores);assert np.isfinite(scores).all()
+    np.savez_compressed(SCR/'forecasts.npz',row=base.row.to_numpy(),raw=raw,routed=routed,common=selected)
+    pd.DataFrame(full).to_parquet(ROOT/'full_panel_routed_daily_scores.parquet',index=False)
+    table=pd.DataFrame(streams).assign(score_dates=len(dates),mean_coverage=np.mean(counts),rank_ic=np.mean(ics,axis=0),mse=np.mean(mse,axis=0),**metrics(scores))
+    table=table.sort_values(['payout','tag'],ascending=[False,True]).reset_index(drop=True)
+    table.to_csv(ROOT/'all_model_window_rows.csv',index=False)
+    pay=.1*scores[:,:,0]+scores[:,:,1]
+    labels=[f'{s["learner"]} | {s["foundation"]}/{s["standardization"]}' for s in streams]
+    daily=pd.DataFrame(pay,index=pd.DatetimeIndex(dates,name='date'),columns=[s['tag'] for s in streams])
+    daily.to_csv(ROOT/'daily_payout.csv');daily.corr().to_csv(ROOT/'daily_payout_correlation.csv')
+    np.savez_compressed(ROOT/'daily_scores.npz',dates=np.asarray(dates),scores=scores,payout=pay,n=np.asarray(counts))
+    pretty={'ridge':'Ridge','mlp_ktz':'MLP KTZ (sklearn init)','lgbm_ktz':'LightGBM KTZ'}
+    display=['learner','foundation','standardization','corr','mmc','payout','sharpe.p','maxdd.p']
+    with PdfPages(ROOT/'E236_E218_MLP_LightGBM_Ridge.pdf') as pdf:
+        def table_page(frame,title):
+            fig,ax=plt.subplots(figsize=(16.5,11.7));ax.axis('off');ax.set_title(title,fontsize=15,pad=15)
+            text=[]
+            for _,r in frame.iterrows():text.append([pretty[r.learner],r.foundation,r.standardization]+[f'{r[k]:.6f}' for k in display[3:]])
+            t=ax.table(cellText=text,colLabels=display,loc='center',cellLoc='right',colWidths=[.20,.12,.14,.10,.10,.10,.10,.10])
+            t.auto_set_font_size(False);t.set_fontsize(9);t.scale(1,1.7)
+            for (row,col),cell in t.get_celld().items():
+                if row==0:cell.set_facecolor('#dce7f0');cell.set_text_props(weight='bold')
+            fig.text(.07,.07,'Same 40,652 asset/date keys; 297 score dates; mean coverage 136.875 assets/date; all inputs use design C.\nH-only downstream inputs derived from momentum3, without raw momentum appended. Target: 20-day binned return.\nPayout = 0.1 CORR + historical-meta proxy MMC. sharpe.p = mean/std daily payout (unannualized); maxdd.p = additive payout drawdown.\nHistorical comparison; inherited data-vintage/pretraining limits and differing original tuning budgets. No production or native-feature marginal claim.',fontsize=9)
+            pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
+        table_page(table,'E236 — completed E218 MLP and LightGBM versus E206 ridge; descending payout')
+        for family in FAMILIES:table_page(table[table.learner.eq(family)],pretty[family]+' — seven H configurations, descending payout')
+        fig,ax=plt.subplots(figsize=(16,11))
+        for j,label in enumerate(labels):ax.plot(dates,pay[:,j].cumsum(),label=label,lw=1.2)
+        ax.set(title='All 21 standalone models — individual colors',ylabel='Cumulative payout score',xlabel='Score date');ax.grid(alpha=.2)
+        ax.legend(loc='upper center',bbox_to_anchor=(.5,-.08),ncol=3,fontsize=8)
+        fig.savefig(ROOT/'cumulative_payout.png',dpi=150,bbox_inches='tight');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
+        fig,ax=plt.subplots(figsize=(16,11));colors={'ridge':'#1773af','mlp_ktz':'#d57800','lgbm_ktz':'#23833c'};styles=['-','--',':','-.',(0,(4,1,1,1)),(0,(6,2)),(0,(1,1))]
+        for j,s in enumerate(streams):ax.plot(dates,pay[:,j].cumsum(),label=labels[j],color=colors[s['learner']],linestyle=styles[j//3],lw=1.3)
+        ax.set(title='All 21 models — color by learner; line style by H configuration',ylabel='Cumulative payout score',xlabel='Score date');ax.grid(alpha=.2)
+        ax.legend(loc='upper center',bbox_to_anchor=(.5,-.08),ncol=3,fontsize=8)
+        fig.savefig(ROOT/'cumulative_payout_by_learner.png',dpi=150,bbox_inches='tight');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
+        fig,ax=plt.subplots(figsize=(16,14));im=ax.imshow(daily.corr().to_numpy(),vmin=-1,vmax=1,cmap='RdBu_r')
+        ax.set_xticks(range(21),labels,rotation=90,fontsize=8);ax.set_yticks(range(21),labels,fontsize=8);ax.set_title('Correlation of daily payouts (not cumulative)');fig.colorbar(im,ax=ax,shrink=.7)
+        fig.savefig(ROOT/'daily_payout_correlation.png',dpi=130,bbox_inches='tight');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
+    E.save(ROOT/'audit.json',dict(outcome='PASS WITH CONDITIONS',source_predictions=provenance,source_plan_sha256=E.sha(HEADS/'plan.json'),source_mask=str(mask_path),source_ridge_replay_max_error=replay,common_keys_sha256=E.sha(ROOT/'common_keys.parquet'),same_original_common_keys=True,rows=int(selected.sum()),dates=len(dates),routing='finite full-panel forecasts; uncovered baseline ranks and covered rank sets preserved',conditions=['Historical learner comparison on momentum-derived H, no live/marginal feature claim','Original source-vintage and pretrained-model chronology limits remain','Original learner-specific tuning budgets differ']))
+    for row in table.itertuples():E.save(ROOT/'fits'/row.tag/'COMPLETE.json',dict(task=dict(tag=row.tag,model=row.learner),reference_only=True))
+    E.save(ROOT/'COMPLETE.json',dict(experiment='E236',models=21,dates=len(dates),rows=int(selected.sum()),report=str(ROOT/'E236_E218_MLP_LightGBM_Ridge.pdf')))
+    print(table[['learner','foundation','standardization','corr','mmc','payout','sharpe.p','maxdd.p']].to_string(index=False))
+
+
+if __name__=='__main__':main()
