@@ -1,4 +1,4 @@
-"""E239 report: 14 per-asset LSTM/Transformer sigmoid portfolios against the 21 E236 rows.
+"""E239 report: 14 per-asset LSTM/Transformer sigmoid portfolios against every E236 row.
 
 Same 40,652 common asset/date keys and 297 score dates as E236.  The 21 E236 columns are
 read from E236's saved raw forecasts and re-scored here; the table must reproduce E236's
@@ -18,13 +18,16 @@ from experiments import e206_momentum3_tsfm as E  # noqa: E402
 from experiments import e239_asset_seq_sigmoid as M  # noqa: E402
 from src.analysis.e218_ktz_report import metrics  # noqa: E402
 
-OLD = ['ridge', 'mlp_ktz', 'lgbm_ktz']
+OLD = ['ridge', 'mlp_ktz', 'lgbm_ktz']          # E236's first 21 forecast columns, config-major
+SIG = 'mlp_sigmoid'                               # E238/E240 columns appended by E236 after the 21
+COMPARE = OLD + [SIG]
 NEW = ['lstm', 'transformer']
-PRETTY = {'ridge': 'Ridge', 'mlp_ktz': 'MLP KTZ (sklearn)', 'lgbm_ktz': 'LightGBM KTZ',
+PRETTY = {'ridge': 'Ridge', 'mlp_ktz': 'MLP KTZ (sklearn)', 'lgbm_ktz': 'LightGBM KTZ', 'mlp_sigmoid': 'MLP sigmoid (E238/E240)',
           'lstm': 'LSTM sigmoid (E239)', 'transformer': 'Transformer sigmoid (E239)'}
-COLORS = {'ridge': '#1773af', 'mlp_ktz': '#d57800', 'lgbm_ktz': '#23833c', 'lstm': '#b8326b', 'transformer': '#6a3fb5'}
+COLORS = {'mlp_sigmoid': '#8c6d1f', 'ridge': '#1773af', 'mlp_ktz': '#d57800', 'lgbm_ktz': '#23833c', 'lstm': '#b8326b', 'transformer': '#6a3fb5'}
 SHORT = {'foundation': 'TSFM', 'standardization': 'std', 'dpay_vs_ridge': 'dpay.ridge', 't_vs_ridge': 't.ridge',
-         'dpay_vs_lgbm_ktz': 'dpay.lgb', 't_vs_lgbm_ktz': 't.lgb', 'dpay_vs_mlp_ktz': 'dpay.mlp', 't_vs_mlp_ktz': 't.mlp'}
+         'dpay_vs_lgbm_ktz': 'dpay.lgb', 't_vs_lgbm_ktz': 't.lgb', 'dpay_vs_mlp_ktz': 'dpay.mlp', 't_vs_mlp_ktz': 't.mlp',
+         'dpay_vs_mlp_sigmoid': 'dpay.msig', 't_vs_mlp_sigmoid': 't.msig'}
 STYLES = ['-', '--', ':', '-.', (0, (4, 1, 1, 1)), (0, (6, 2)), (0, (1, 1))]
 
 
@@ -63,6 +66,18 @@ def report():
     for j, (c, f) in enumerate([(c, f) for c in configs for f in OLD]):
         streams.append(dict(tag=f'{c["id"]}_{f}', learner=f, foundation=c['model'], standardization=c['norm'], design='C', study='E206' if f == 'ridge' else 'E218'))
         cols.append(old['raw'][:, j])
+    # E236 appends the sigmoid MLPs after the 21 in its own order: E238 best, worst, then E240's plan.
+    import experiments.e236_e218_completed_heads_report as R
+    sig_ids = [json.loads((R.SIGMOID / 'plan.json').read_text())[role]['config']['id'] for role in ['best', 'worst']]
+    ext = REPO / 'results/reports/crypto/e240_remaining_sigmoid_mlp'
+    if (ext / 'COMPLETE.json').exists():
+        sig_ids += list(json.loads((ext / 'plan.json').read_text()))
+    assert old['raw'].shape[1] == 21 + len(sig_ids), (old['raw'].shape, sig_ids)
+    by_id = {c['id']: c for c in configs}
+    for j, cid in enumerate(sig_ids):
+        c = by_id[cid]
+        streams.append(dict(tag=f'{cid}_{SIG}', learner=SIG, foundation=c['model'], standardization=c['norm'], design='C', study='E238/E240'))
+        cols.append(old['raw'][:, 21 + j])
     missing = []
     for c in configs:
         for f in NEW:
@@ -96,7 +111,7 @@ def report():
     scores = np.stack(scores)
     table = pd.DataFrame(streams).assign(score_dates=len(dates), rank_ic=np.mean(ics, axis=0), mse=np.mean(mse, axis=0), **metrics(scores))
 
-    # Reproduce E236's own numbers for its 21 rows before reporting anything new.
+    # Reproduce every E236 row (21 original + appended sigmoid MLPs) before reporting anything new.
     ref = pd.read_csv(M.E236 / 'all_model_window_rows.csv').set_index('tag')
     mine = table.set_index('tag').loc[ref.index]
     for col in ['corr', 'mmc', 'payout', 'sharpe.p', 'maxdd.p']:
@@ -108,12 +123,14 @@ def report():
     for j, s in enumerate(streams):
         if s['study'] != 'E239':
             continue
-        for other in OLD:
+        for other in COMPARE:
+            if f'{s["tag"].split("_")[0]}_{other}' not in tags:
+                continue
             o = tags.index(f'{s["tag"].split("_")[0]}_{other}')
             d, t = paired(pay[:, j], pay[:, o])
             deltas.append(dict(tag=s['tag'], versus=other, dpay=d, t_nw20=t))
     deltas = pd.DataFrame(deltas, columns=['tag', 'versus', 'dpay', 't_nw20'])
-    for other in OLD:
+    for other in COMPARE:
         sub = deltas[deltas.versus.eq(other)].set_index('tag')
         table[f'dpay_vs_{other}'] = table.tag.map(sub.dpay)
         table[f't_vs_{other}'] = table.tag.map(sub.t_nw20)
@@ -176,9 +193,9 @@ def report():
         table_page(table, f'E239 — per-asset LSTM / Transformer sigmoid heads vs E236 ({len(table)} rows), descending payout')
         newt = table[table.learner.isin(NEW)]
         table_page(newt, 'E239 portfolios only, descending payout — paired deltas vs same-config learners',
-                   extra=['dpay_vs_ridge', 't_vs_ridge', 'dpay_vs_lgbm_ktz', 't_vs_lgbm_ktz', 'dpay_vs_mlp_ktz', 't_vs_mlp_ktz'])
+                   extra=['dpay_vs_ridge', 't_vs_ridge', 'dpay_vs_lgbm_ktz', 't_vs_lgbm_ktz', 'dpay_vs_mlp_sigmoid', 't_vs_mlp_sigmoid'])
         for f in NEW:
-            table_page(table[table.learner.isin([f, 'ridge'])], f'{PRETTY[f]} and Ridge — seven H configurations, descending payout')
+            table_page(table[table.learner.isin([f, 'ridge', SIG])], f'{PRETTY[f]}, MLP sigmoid and Ridge — seven H configurations, descending payout')
 
         if not diag.empty:
           fig, ax = plt.subplots(figsize=(16.5, 11.7)); ax.axis('off'); ax.set_title('E239 training summary (per portfolio, medians over assets)', fontsize=15)
@@ -200,7 +217,7 @@ def report():
         ax.legend(loc='upper center', bbox_to_anchor=(.5, -.08), ncol=3, fontsize=7)
         fig.savefig(root / 'cumulative_payout_by_learner.png', dpi=150, bbox_inches='tight'); pdf.savefig(fig, bbox_inches='tight'); plt.close(fig)
 
-        sel = [j for j, s in enumerate(streams) if s['study'] == 'E239' or s['learner'] == 'ridge']
+        sel = [j for j, s in enumerate(streams) if s['study'] == 'E239' or s['learner'] == 'ridge']  # noqa
         fig, ax = plt.subplots(figsize=(16, 11))
         for j in sel:
             s = streams[j]
