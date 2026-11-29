@@ -35,14 +35,19 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / 'experiments')]
 from experiments import e206_momentum3_tsfm as E  # noqa: E402
 
+# Scratch base is overridable for hosts outside the Vision NFS pool (westeros).
+SCRATCH = Path(os.environ.get('E239_SCRATCH', '/scratch/danielco'))
 ROOT = REPO / 'results/reports/crypto/e239_asset_seq_sigmoid'
-SCR = Path('/scratch/danielco/e239_asset_seq_sigmoid')
+SCR = SCRATCH / 'e239_asset_seq_sigmoid'
 E218 = REPO / 'results/reports/crypto/e218_asset_ktz_states'
-E218_SCR = Path('/scratch/danielco/e218_asset_ktz_states')
+E218_SCR = SCRATCH / 'e218_asset_ktz_states'
 SOURCE = REPO / 'results/reports/crypto/e206_momentum3_tsfm'
-SOURCE_SCR = Path('/scratch/danielco/e206_momentum3_tsfm')
+SOURCE_SCR = SCRATCH / 'e206_momentum3_tsfm'
 E236 = REPO / 'results/reports/crypto/e236_e218_completed_heads'
-E236_SCR = Path('/scratch/danielco/e236_e218_completed_heads')
+E236_SCR = SCRATCH / 'e236_e218_completed_heads'
+# Mixed precision (fp16 inputs + autocast) on Turing cards; fp32 on CPU and on Pascal,
+# whose fp16 throughput is 1/64 of fp32.  Set per process by the worker.
+PRECISION = {'fp16': True}
 FAMILIES = ['lstm', 'transformer']
 TRIALS = 20
 SEQ_LENS = [5, 10, 20, 40]
@@ -115,7 +120,7 @@ def build_net(family, width, hp, mean):
                 h = h[:, -1]
             else:
                 h = self.norm(self.core(z + self.pos)[:, -1])
-            with torch.autocast('cuda', enabled=False):
+            with torch.autocast(h.device.type, enabled=False):
                 return torch.sigmoid(self.head(h.float())).squeeze(-1)
 
     return Net()
@@ -127,15 +132,16 @@ class Device:
     def __init__(self, config_id, device):
         import torch
         self.config_id, self.device = config_id, device
+        dtype = torch.float16 if PRECISION['fp16'] else torch.float32
         self.c = {}
         for phase in ['selection', 'final']:
             src = np.load(E218_SCR / 'inputs' / config_id / f'{phase}.npy', mmap_mode='r')
-            t = torch.zeros((PAD + src.shape[0], src.shape[1]), dtype=torch.float16, device=device)
+            t = torch.zeros((PAD + src.shape[0], src.shape[1]), dtype=dtype, device=device)
             for a in range(0, src.shape[0], 64):
                 block = np.array(src[a:a + 64], dtype=np.float32)
                 if not np.isfinite(block).all() or np.abs(block).max() > 6e4:
                     raise RuntimeError(f'{config_id}/{phase}: C rows {a}.. not representable in fp16')
-                t[PAD + a:PAD + a + len(block)] = torch.from_numpy(block).to(device=device, dtype=torch.float16)
+                t[PAD + a:PAD + a + len(block)] = torch.from_numpy(block).to(device=device, dtype=dtype)
             self.c[phase] = t
         self.width = self.c['final'].shape[1]
 
@@ -148,7 +154,7 @@ def predict(net, c, win, chunk=256):
     import torch
     net.eval()
     out = []
-    with torch.no_grad(), torch.autocast('cuda', dtype=torch.float16):
+    with torch.no_grad(), torch.autocast(c.device.type, dtype=torch.float16, enabled=PRECISION['fp16']):
         for a in range(0, len(win), chunk):
             idx = torch.as_tensor(win[a:a + chunk], device=c.device)
             uniq, inv = torch.unique(idx, return_inverse=True)
@@ -164,7 +170,7 @@ def train(family, c, hp, steps, y, epochs, val=None, heartbeat=None):
     gen = np.random.default_rng(hp['seed'])
     net = build_net(family, c.shape[1], hp, float(np.mean(y))).to(c.device)
     opt = torch.optim.AdamW(net.parameters(), lr=hp['lr'], weight_decay=hp['weight_decay'])
-    scaler = torch.amp.GradScaler("cuda")
+    scaler = torch.amp.GradScaler(c.device.type, enabled=PRECISION['fp16'])
     win = windows(steps, hp['seq_len'])
     yt = torch.as_tensor(y, dtype=torch.float32, device=c.device)
     vwin = windows(val[0], hp['seq_len']) if val is not None else None
@@ -177,7 +183,7 @@ def train(family, c, hp, steps, y, epochs, val=None, heartbeat=None):
             b = order[a:a + hp['batch']]
             idx = torch.as_tensor(win[b], device=c.device)
             uniq, inv = torch.unique(idx, return_inverse=True)
-            with torch.autocast('cuda', dtype=torch.float16):
+            with torch.autocast(c.device.type, dtype=torch.float16, enabled=PRECISION['fp16']):
                 pred = net(net.proj(c[uniq])[inv])
             loss = torch.mean((pred.float() - yt[b]) ** 2)
             opt.zero_grad(set_to_none=True)
@@ -265,6 +271,7 @@ def fit_unit(family, dev, p, config_id, asset, rows, trials, max_epochs, heartbe
                   parameters=int(sum(t.numel() for t in net.parameters())), width=dev.width,
                   rows=dict(train=len(rows['tr']), validation=len(rows['va']), final_fit=len(rows['ft']), test=len(rows['te'])),
                   trials=records, seconds=time.time() - started, host=socket.gethostname(),
+                  precision='fp16-autocast' if PRECISION['fp16'] else 'fp32', device=str(dev.device),
                   note='weights not retained (per-user quota); refit reproducible from selected hp/seed up to GPU nondeterminism')
     data = pd.DataFrame(dict(row=p.row.iloc[rows['te']].to_numpy(), prediction=pred))
     return data, record
@@ -290,18 +297,29 @@ def claim(lock):
 
 def worker(args):
     import torch
-    assert torch.cuda.is_available(), 'E239 worker needs a GPU'
-    device = torch.device('cuda')
-    torch.backends.cudnn.benchmark = False
+    if args.device == 'cpu':
+        device = torch.device('cpu')
+        torch.set_num_threads(int(os.environ.get('NMR_SLOT_CORES', os.environ.get('OMP_NUM_THREADS', '1'))))
+        PRECISION['fp16'] = False
+        name = 'cpu x%d' % torch.get_num_threads()
+    else:
+        assert torch.cuda.is_available(), 'E239 GPU worker needs a GPU'
+        device = torch.device('cuda')
+        torch.backends.cudnn.benchmark = False
+        PRECISION['fp16'] = torch.cuda.get_device_capability(0)[0] >= 7 and not args.fp32
+        name = torch.cuda.get_device_name(0)
     configs = plan()
     order = configs[args.offset % len(configs):] + configs[:args.offset % len(configs)]
     if args.configs:
         order = [c for c in order if c['id'] in args.configs.split(',')]
     families = args.families.split(',')
-    print('WORKER', socket.gethostname(), os.environ.get('CUDA_VISIBLE_DEVICES'), torch.cuda.get_device_name(0), flush=True)
+    print('WORKER', socket.gethostname(), os.environ.get('CUDA_VISIBLE_DEVICES'), name,
+          'fp16' if PRECISION['fp16'] else 'fp32', flush=True)
     for config in order:
         p, units = asset_units(config)
         assets = sorted(units)[:args.limit_assets] if args.limit_assets else sorted(units)
+        if args.reverse:
+            assets = assets[::-1]
         todo = [(a, f) for a in assets for f in families
                 if not (ROOT / 'fits' / f'{config["id"]}_{f}' / 'assets' / f'{a}.json').exists()]
         if not todo:
@@ -338,8 +356,10 @@ def worker(args):
                 except FileNotFoundError:
                     pass
         del dev
-        torch.cuda.empty_cache()
-    assemble(args)
+        if device.type == 'cuda':
+            torch.cuda.empty_cache()
+    if not args.no_assemble:
+        assemble(args)
 
 
 def assemble(args=None):
@@ -387,6 +407,10 @@ def main():
     w.add_argument('--trials', type=int, default=TRIALS)
     w.add_argument('--max-epochs', type=int, default=MAX_EPOCHS)
     w.add_argument('--limit-assets', type=int, default=0)
+    w.add_argument('--device', choices=['gpu', 'cpu'], default='gpu')
+    w.add_argument('--fp32', action='store_true', help='force fp32 on a GPU (automatic below compute capability 7)')
+    w.add_argument('--reverse', action='store_true', help='walk assets last-to-first (meets forward workers at the end)')
+    w.add_argument('--no-assemble', action='store_true', help='skip assembly at exit (hosts without the full fit tree)')
     w.add_argument('--root', default='', help='override output roots (smoke tests)')
     sub.add_parser('assemble')
     sub.add_parser('status')
