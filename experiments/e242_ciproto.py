@@ -29,7 +29,7 @@ def prepare():
  old=json.loads((B.SOURCE/'PREPARED.json').read_text());old.update(experiment='E242',panel_hash=E.sha(ROOT/'panel.parquet'))
  E.save(ROOT/'PREPARED.json',old)
  shutil.copy2(B.SOURCE_SCR/'common_rows.npy',SCR/'common_rows.npy')
- E.save(ROOT/'plan.json',dict(norms=NORMS,heads=FAMILIES,window=126,design='C',context=126,label_wall=35,
+ E.save(ROOT/'plan.json',dict(norms=NORMS,heads=FAMILIES,window=126,design='C',context=256,label_wall=35,
   upstream_revision=UPSTREAM,checkpoint_revision=revision,checkpoint_sha256=E.sha(SCR/'checkpoint/model.ckpt'),
   readout='Target row, last temporal patch after stack_out_norm, before forecast projection. Native observed-value normalization; no forecast TTA.',
   pretraining='Checkpoint postdates evaluation period; historical/pretraining-overlap limitation, no pristine holdout claim'))
@@ -169,10 +169,7 @@ def report():
   for j,s in enumerate(streams):ax.plot(dates,pay[:,j].cumsum(),label=s['tag'])
   ax.set(title='ci-proto cumulative payout',ylabel='Cumulative payout score');ax.legend(fontsize=8,ncol=2);ax.grid(alpha=.2);pdf.savefig(fig);plt.close(fig)
   fig,ax=plt.subplots(figsize=(15,14));corr=np.corrcoef(pay.T);im=ax.imshow(corr,vmin=-1,vmax=1,cmap='RdBu_r');labels=[s['tag'] for s in streams];ax.set_xticks(range(18),labels,rotation=90,fontsize=7);ax.set_yticks(range(18),labels,fontsize=7);fig.colorbar(im,ax=ax);ax.set_title('Correlation of daily payouts');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
- try:from pypdf import PdfWriter
- except ImportError:from PyPDF2 import PdfWriter
- writer=PdfWriter();writer.append(str(ROOT/'E239_before_ciproto.pdf'));writer.append(str(ROOT/'E242_ciproto.pdf'))
- with open(ROOT/'E239_plus_E242_ciproto.pdf','wb') as f:writer.write(f)
+ subprocess.run(['pdfunite',str(ROOT/'E239_before_ciproto.pdf'),str(ROOT/'E242_ciproto.pdf'),str(ROOT/'E239_plus_E242_ciproto.pdf')],check=True)
  shutil.copy2(ROOT/'E239_plus_E242_ciproto.pdf',reference)
  E.save(ROOT/'audit.json',dict(outcome='PASS WITH CONDITIONS',rows=len(keys),dates=len(dates),routing_verified=True,plan=json.loads((ROOT/'plan.json').read_text()),conditions=['Historical post-hoc comparison; source chronology/pretraining overlap unresolved']))
  E.save(ROOT/'COMPLETE.json',dict(models=18,report=str(ROOT/'E239_plus_E242_ciproto.pdf'),time=time.time()))
