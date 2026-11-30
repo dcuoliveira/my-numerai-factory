@@ -55,13 +55,18 @@ def worker():
     c[phase]=tensor
    for group in groups:
     asset=group['asset'];entry=spec['assets'][asset];lock=SOURCE_SCR/'locks'/cid/f'{asset}.lock'
-    if not R.M.claim(lock):raise RuntimeError('Source asset currently locked: '+str(lock))
+    while not R.M.claim(lock):
+     print('WAIT_SOURCE_LOCK',cid,asset,flush=True);time.sleep(15)
     try:
      phases={phase:joblib.load(SOURCE_SCR/'baselines'/cid/asset/f'{phase}.joblib') for phase in ['selection','final']}
      info=json.loads((SOURCE_SCR/'baselines'/cid/asset/'COMPLETE.json').read_text());assert info['source_sha256']==E.sha(entry['baseline_path'])
      for task in [t for t in plan['tasks'] if t['config']==cid and t['asset']==asset]:
       f,v=task['family'],task['variant'];tag=f'{cid}_{f}_{v}';dest=SOURCE/'fits'/tag/'assets'/f'{asset}.json'
-      if dest.exists():continue
+      if dest.exists():
+       record=json.loads(dest.read_text())
+       E.save(ROOT/'recovered'/f'{tag}_{asset}.json',dict(task=task,completed_by=record.get('recovery_study','source_worker'),time=time.time()))
+       E.save(ROOT/'fits'/f'{tag}_asset{asset}'/'COMPLETE.json',dict(task=dict(tag=f'{tag}_asset{asset}',model=f'{f}_{v}'),source_study='E241',reference_only=True,precision=record['precision']))
+       continue
       R.fit_one(cid,asset,f,v,c,phases,entry,p,False,lambda:os.utime(lock,None),info)
       record=json.loads((ROOT/'fits'/tag/'assets'/f'{asset}.json').read_text());assert record['precision']=='fp32'
       record.update(recovery_study=STUDY,recovery_reason='float16 numerical overflow; full FP32 refit')
