@@ -94,7 +94,7 @@ def _fit_asset(family, grid, train_x, train_y, val_x, val_y, final_x, final_y, q
     w = wrapper(family, cores)
     keep = np.std(train_x, axis=0, dtype=np.float64) >= 1e-8
     if not keep.any(): raise ValueError('No nonconstant training inputs')
-    tx = np.asarray(train_x[:, keep], dtype=np.float64 if family == 'mlp_ktz' else np.float32)
+    tx = np.asarray(train_x[:, keep], dtype=np.float64 if family in ('mlp_ktz','mlp_sigmoid') else np.float32)
     vx = np.asarray(val_x[:, keep], dtype=tx.dtype)
     choices = []
     for parameters in grid:
@@ -113,7 +113,7 @@ def _fit_asset(family, grid, train_x, train_y, val_x, val_y, final_x, final_y, q
     selected = min(successful, key=lambda v: v['mse'])
     del tx, vx
     keep = np.std(final_x, axis=0, dtype=np.float64) >= 1e-8
-    fx = np.asarray(final_x[:, keep], dtype=np.float64 if family == 'mlp_ktz' else np.float32)
+    fx = np.asarray(final_x[:, keep], dtype=np.float64 if family in ('mlp_ktz','mlp_sigmoid') else np.float32)
     qx = np.asarray(query[:, keep], dtype=fx.dtype)
     estimator = clone(w.ModelClass).set_params(**selected['parameters'])
     estimator.fit(fx, final_y)
