@@ -189,6 +189,10 @@ def supervise():
    probes=B.placement_probes();snap=manager.status(names=[h.name for h in probes],timeout=5);active,_=E.unit_states(snap);jobs=[]
    ready=collect()
    if not ready:
+    from dataclasses import replace
+    occupied={host for unit,host in state['owned'].items() if unit in active and unit.startswith('nmr-e242_extract') and not unit.endswith('_cpu')}
+    probes=[replace(h,busy_gpus=tuple(range(h.gpus))) if h.name in occupied else h for h in probes]
+    jobs.append(budget.Job('e242_extract_cpu',f'{PY} -u experiments/e242_ciproto.py extract cpu',cores=4,ram_gb=12))
     for i in range(2):jobs.append(budget.Job(f'e242_extract{i}',f'{PY} -u experiments/e242_ciproto.py extract cuda',cores=2,ram_gb=12,gpus=1))
    else:
     for norm in NORMS:
