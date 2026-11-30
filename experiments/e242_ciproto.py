@@ -45,18 +45,16 @@ class Extractor:
   self.dim=int(self.model.config.embedding_dim);self.captured=None
   self.model.stack_out_norm.register_forward_hook(lambda mod,args,out:setattr(self,'captured',out.detach()))
  def states(self,y,x,f,horizon,dates):
-  t=self.torch;out=[]
-  for i in range(len(y)):
-   # Match the E206 wall: labels end D-35; covariates are known through D.
-   past=np.concatenate([y[i:i+1],x[i]],axis=0)
-   future=np.concatenate([np.full((1,horizon),np.nan,np.float32),f[i]],axis=0)
-   values=t.as_tensor(np.concatenate([past,future],axis=1),device=self.device)
-   targets=t.zeros(len(values),dtype=t.bool,device=self.device);targets[0]=True
-   with t.inference_mode():
-    self.model(dict(x=values,group_vector=t.zeros(len(values),dtype=t.long,device=self.device),target_mask=targets,
-     future_covariate_mask=~targets,past_covariate_mask=t.zeros_like(targets)),future_len=horizon)
-   out.append(self.captured[0,-1].float().cpu().numpy())
-  return np.stack(out)
+  t=self.torch;batch=len(y);channels=1+x.shape[1]
+  past=np.concatenate([y[:,None,:],x],axis=1)
+  future=np.concatenate([np.full((batch,1,horizon),np.nan,np.float32),f],axis=1)
+  values=t.as_tensor(np.concatenate([past,future],axis=2).reshape(batch*channels,-1),device=self.device)
+  targets=t.arange(len(values),device=self.device)%channels==0
+  with t.inference_mode():
+   self.model(dict(x=values,group_vector=t.arange(batch,device=self.device).repeat_interleave(channels),target_mask=targets,
+    future_covariate_mask=~targets,past_covariate_mask=t.zeros_like(targets)),future_len=horizon)
+  return self.captured[t.arange(batch,device=self.device)*channels,-1].float().cpu().numpy()
+
 
 
 def extract(device):
