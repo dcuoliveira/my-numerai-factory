@@ -62,6 +62,8 @@ class Extractor:
 def extract(device):
  from src.data_mani import e206_tsfm_embeddings as X
  X.ROOT=ROOT;X.SCR=SCR
+ assert X.CTX==256
+ plan=json.loads((ROOT/'plan.json').read_text());plan['context']=X.CTX;E.save(ROOT/'plan.json',plan)
  def adapter(model,device):
   ext=Extractor(device)
   return ext,dict(model='ciproto',width=ext.dim,extractor_sha256=E.sha(Path(__file__)),checkpoint=json.loads((ROOT/'plan.json').read_text()),device=device)
@@ -147,11 +149,14 @@ def report():
  for norm in NORMS:
   for family in FAMILIES:
    tag=f'ciproto_{norm}_{family}';df=pd.read_parquet(ROOT/'fits'/tag/'predictions.parquet');columns.append(df.set_index('row').prediction.reindex(keys.row).to_numpy());streams.append(dict(tag=tag,model='ciproto',learner=family,standardization=norm,design='C'))
- raw=np.column_stack(columns);assert np.isfinite(raw).all();scores=[];dates=[]
+ raw=np.column_stack(columns);assert np.isfinite(raw).all();scores=[];dates=[];mses=[];ics=[]
  for date,idx in keys.groupby('date',sort=True).indices.items():
   c,m=E.matrix_scores(raw[idx],keys.loc[idx,E.TARGET].to_numpy(),keys.loc[idx,'meta_model'].to_numpy());scores.append(np.column_stack([c,m]));dates.append(date)
+  from scipy.stats import rankdata
+  y=keys.loc[idx,E.TARGET].to_numpy();ry=rankdata(y).astype(float);ry-=ry.mean();rx=rankdata(raw[idx],axis=0).astype(float);rx-=rx.mean(0)
+  denom=np.sqrt((ry@ry)*np.sum(rx*rx,axis=0));ics.append(np.divide(ry@rx,denom,out=np.full(18,np.nan),where=denom>0));mses.append(np.mean((raw[idx]-y[:,None])**2,axis=0))
  scores=np.stack(scores);pay=.1*scores[:,:,0]+scores[:,:,1]
- table=pd.DataFrame(streams).assign(score_dates=len(dates),**metrics(scores)).sort_values('payout',ascending=False);table.to_csv(ROOT/'all_model_window_rows.csv',index=False)
+ table=pd.DataFrame(streams).assign(score_dates=len(dates),rank_ic=np.mean(ics,axis=0),mse=np.mean(mses,axis=0),**metrics(scores)).sort_values('payout',ascending=False);table.to_csv(ROOT/'all_model_window_rows.csv',index=False)
  # Explicit full-universe ranks for uncovered assets are kept separately.
  base=pd.read_parquet(B.SOURCE/'momentum_baseline.parquet').sort_values(['date','ucid']).reset_index(drop=True)
  full=np.column_stack([pd.Series(columns[j],index=keys.row).reindex(base.row).to_numpy() for j in range(18)]);routed=np.empty_like(full)
@@ -167,7 +172,10 @@ def report():
    fig.text(.05,.05,'Same 40,652 keys and 297 dates; momentum3 inputs, target20. Payout = 0.1 CORR + historical-meta proxy MMC.\nPost-hoc historical comparison; pretrained checkpoint may overlap historical evaluation. Rolling window126; no query-label selection.',fontsize=9);pdf.savefig(fig);plt.close(fig)
   fig,ax=plt.subplots(figsize=(16,11))
   for j,s in enumerate(streams):ax.plot(dates,pay[:,j].cumsum(),label=s['tag'])
-  ax.set(title='ci-proto cumulative payout',ylabel='Cumulative payout score');ax.legend(fontsize=8,ncol=2);ax.grid(alpha=.2);pdf.savefig(fig);plt.close(fig)
+  old=pd.read_csv(REPO/'results/reports/crypto/e236_e218_completed_heads/daily_payout.csv',index_col=0,parse_dates=True).reindex(pd.DatetimeIndex(dates))
+  assert not old[['c01_ridge','c05_lgbm_ktz','c03_mlp_sigmoid']].isna().any().any()
+  for tag in ['c01_ridge','c05_lgbm_ktz','c03_mlp_sigmoid']:ax.plot(dates,old[tag].cumsum(),label='Reference '+tag,lw=2.5,ls='--')
+  ax.set(title='ci-proto versus previous Ridge / LightGBM / sigmoid MLP cumulative payout',ylabel='Cumulative payout score');ax.legend(fontsize=8,ncol=2);ax.grid(alpha=.2);pdf.savefig(fig);plt.close(fig)
   fig,ax=plt.subplots(figsize=(15,14));corr=np.corrcoef(pay.T);im=ax.imshow(corr,vmin=-1,vmax=1,cmap='RdBu_r');labels=[s['tag'] for s in streams];ax.set_xticks(range(18),labels,rotation=90,fontsize=7);ax.set_yticks(range(18),labels,fontsize=7);fig.colorbar(im,ax=ax);ax.set_title('Correlation of daily payouts');pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
  subprocess.run(['pdfunite',str(ROOT/'E239_before_ciproto.pdf'),str(ROOT/'E242_ciproto.pdf'),str(ROOT/'E239_plus_E242_ciproto.pdf')],check=True)
  shutil.copy2(ROOT/'E239_plus_E242_ciproto.pdf',reference)
