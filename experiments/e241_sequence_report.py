@@ -78,7 +78,7 @@ def report():
     for s in streams:
         if s['variant']=='reference':continue
         rs=[json.loads(p.read_text()) for p in (root/'fits'/s['tag']/'assets').glob('*.json')]
-        diag.append(dict(tag=s['tag'],assets=len(rs),fp32_recovery_assets=sum(r.get('recovery_study')=='E243' for r in rs),median_refit_epochs=np.median([r['refit_epochs'] for r in rs]),
+        diag.append(dict(tag=s['tag'],assets=len(rs),fp32_recovery_assets=sum(r.get('recovery_study') in ('E243','E244','E244_auto') for r in rs),median_refit_epochs=np.median([r['refit_epochs'] for r in rs]),
             zero_correction_share=np.mean([r['refit_epochs']==0 for r in rs]),median_optimizer_updates=np.median([r['refit_optimizer_updates'] for r in rs]),
             median_train_mse=np.median([r['final_fit_mse'] for r in rs]),median_test_pred_std=np.median([r['test_pred_std'] for r in rs])))
     training=pd.DataFrame(diag)
@@ -127,6 +127,6 @@ def report():
         pdf.savefig(fig,bbox_inches='tight');plt.close(fig)
     E.save(root/'audit.json',dict(outcome='PASS WITH CONDITIONS',source_predictions=sources,source_plan_sha256=E.sha(root/'plan.json'),
         rows=40652,dates=297,reference_metric_replay_max_error=replay,routing='finite full panel; uncovered ranks and covered rank-slot set preserved',
-        conditions=['Historical post-hoc learner comparison on existing holdout','Inherited source-vintage/pretraining limitations','Input scaling and column filtering are a joint treatment','Residual selection baseline fitted on train only; final source baseline frozen','Numerically failed FP16 fits recovered in FP32 under E243; counts retained per portfolio']))
+        conditions=['Historical post-hoc learner comparison on existing holdout','Inherited source-vintage/pretraining limitations','Input scaling and column filtering are a joint treatment','Residual selection baseline fitted on train only; final source baseline frozen','Numerically failed FP16 fits recovered in FP32 under E243/E244; counts retained per portfolio']))
     E.save(root/'status.json',dict(stage='complete',completed_portfolios=18,completed_asset_fits=3240,time=time.time()))
     E.save(root/'COMPLETE.json',dict(experiment='E241',models=18,reference_models=15,rows=40652,dates=297,report=str(pdfpath),time=time.time()))

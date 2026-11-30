@@ -106,7 +106,7 @@ def cache_asset(cid,asset,entry,phi,p,heartbeat):
     E.save(marker,info);return phases,info
 
 
-def fit_one(cid,asset,family,variant,c,phases,entry,p,amp,heartbeat,cache_info):
+def _fit_one(cid,asset,family,variant,c,phases,entry,p,amp,heartbeat,cache_info):
     import torch
     root=ROOT/'fits'/f'{cid}_{family}_{variant}'/'assets';root.mkdir(parents=True,exist_ok=True)
     marker=root/f'{asset}.json'
@@ -150,6 +150,20 @@ def fit_one(cid,asset,family,variant,c,phases,entry,p,amp,heartbeat,cache_info):
         precision='fp16-autocast' if amp else 'fp32',host=socket.gethostname(),seconds=time.time()-started,time=time.time())
     E.save(marker,record);print('DONE',cid,asset,family,variant,'epochs',chosen['best_epoch'],flush=True)
     del net,final
+
+
+def fit_one(cid,asset,family,variant,c,phases,entry,p,amp,heartbeat,cache_info):
+    """E244: deterministically retry numerical AMP failures in FP32 only."""
+    try:
+        return _fit_one(cid,asset,family,variant,c,phases,entry,p,amp,heartbeat,cache_info)
+    except (FloatingPointError,RuntimeError,AssertionError) as error:
+        numeric=isinstance(error,(FloatingPointError,AssertionError)) or 'No finite selected trial' in str(error)
+        if not amp or not numeric:raise
+        E.save(ROOT/'precision_retries'/f'{cid}_{asset}_{family}_{variant}.json',dict(study='E244',error=str(error),action='full FP32 selection/refit/prediction retry',time=time.time()))
+        _fit_one(cid,asset,family,variant,c,phases,entry,p,False,heartbeat,cache_info)
+        marker=ROOT/'fits'/f'{cid}_{family}_{variant}'/'assets'/f'{asset}.json'
+        record=json.loads(marker.read_text());record.update(recovery_study='E244_auto',original_amp_failure=str(error))
+        E.save(marker,record)
 
 
 def worker(offset):

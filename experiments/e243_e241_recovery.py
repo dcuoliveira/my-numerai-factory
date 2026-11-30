@@ -11,6 +11,7 @@ E=R.E
 SOURCE=R.ROOT;SOURCE_SCR=R.SCR
 ROOT=REPO/'results/reports/crypto/e243_e241_recovery';SCR=Path('/scratch/danielco/e243_e241_recovery')
 HOST='deepfour';OLD_UNIT='nmr-e241_w0'
+STUDY='E243';PREFIX='e243';RUNNER='experiments/e243_e241_recovery.py'
 
 
 def prepare():
@@ -25,7 +26,8 @@ def prepare():
  (SCR/'baselines').symlink_to(SOURCE_SCR/'baselines',target_is_directory=True)
  E.save(ROOT/'plan.json',dict(groups=groups,tasks=tasks,expected=len(tasks),source_plan_sha256=E.sha(SOURCE/'plan.json'),
   engine_sha256=E.sha(REPO/'src/analysis/sequence_sigmoid_controls.py'),precision='fp32',unchanged='Source rows/scalers/features/20 seeds/settings/stopping rule; only missing fits; no clipping or query-label selection'))
- E.save(ROOT/'diagnosis.json',dict(failure_counts={'no_finite_trial':8,'nonfinite_refit_loss':3,'nonfinite_query_output':2},
+ from collections import Counter
+ E.save(ROOT/'diagnosis.json',dict(failure_counts=dict(Counter(g['failure']['error'] for g in groups)),examples_from_study='E243',
   mechanism='Training-only scaling can produce values outside float16 range in later observations or sequence history; autocast converts these to infinity before the input projection.',
   examples=[dict(config='c00',asset='10407',phase='selection validation current rows',max_abs_scaled=171601.56173213778),
    dict(config='c02',asset='12999',phase='selection training full40-step windows',max_abs_scaled=445152.7500105405),
@@ -62,7 +64,7 @@ def worker():
       if dest.exists():continue
       R.fit_one(cid,asset,f,v,c,phases,entry,p,False,lambda:os.utime(lock,None),info)
       record=json.loads((ROOT/'fits'/tag/'assets'/f'{asset}.json').read_text());assert record['precision']=='fp32'
-      record.update(recovery_study='E243',recovery_reason='float16 numerical overflow; full FP32 refit')
+      record.update(recovery_study=STUDY,recovery_reason='float16 numerical overflow; full FP32 refit')
       # Never overwrite a result completed concurrently by an original worker.
       if not dest.exists():
        E.parquet(dest.with_suffix('.parquet'),pd.read_parquet(ROOT/'fits'/tag/'assets'/f'{asset}.parquet'));E.save(dest,record)
@@ -109,18 +111,19 @@ def supervise():
    if (ROOT/'FITS_COMPLETE.json').exists():break
    while True:
     probes=[h for h in R.B.placement_probes() if h.name==HOST]
-    ps,_=budget.distribute([budget.Job('e243_fp32',f'{R.B.PY} -u experiments/e243_e241_recovery.py worker',cores=2,ram_gb=32,gpus=1)],probes,share=.30,gpu_slots=2)
+    ps,_=budget.distribute([budget.Job(PREFIX+'_fp32',f'{R.B.PY} -u {RUNNER} worker',cores=2,ram_gb=32,gpus=1)],probes,share=.30,gpu_slots=2)
     if ps:break
     time.sleep(15)
-   control('reset-failed nmr-e243_fp32');ok,msg=manager.launch(ps[0]);print('LAUNCH',ok,msg,flush=True)
+   control('reset-failed nmr-'+PREFIX+'_fp32');ok,msg=manager.launch(ps[0]);print('LAUNCH',ok,msg,flush=True)
    if not ok:raise RuntimeError(msg)
    while True:
     ss=manager.status(names=[HOST],timeout=5);active,_=E.unit_states(ss)
-    if 'nmr-e243_fp32' not in active:break
+    if 'nmr-'+PREFIX+'_fp32' not in active:break
     time.sleep(30)
   if not (ROOT/'FITS_COMPLETE.json').exists():raise RuntimeError('Three recovery worker attempts exhausted')
  finally:resume()
- E.save(ROOT/'COMPLETE.json',dict(experiment='E243',**json.loads((ROOT/'FITS_COMPLETE.json').read_text()),source_worker_resumed=True,time=time.time()))
+ E.save(ROOT/'COMPLETE.json',{**json.loads((ROOT/'FITS_COMPLETE.json').read_text()),'experiment':STUDY,'source_worker_resumed':True,'time':time.time()})
+ E.save(ROOT/'status.json',dict(stage='complete',completed=json.loads((ROOT/'plan.json').read_text())['expected'],source_worker_resumed=True,time=time.time()))
 
 
 if __name__=='__main__':

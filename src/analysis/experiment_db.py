@@ -4310,6 +4310,14 @@ STUDIES["E243"] = {
  "models":["lstm_scaled_seq","lstm_scaled_l1","lstm_mlp_residual","transformer_scaled_seq","transformer_scaled_l1","transformer_mlp_residual"],"expected_arms":75,"artifact_root":"results/reports/crypto/e243_e241_recovery",
 }
 
+STUDIES["E244"] = {
+ "title":"Second E241 FP32 recovery batch and automatic numerical fallback",
+ "idea":"User repeats request to diagnose/rerun failures. E243's original75/75 fits succeeded and E241 worker resumed; repair terminal metadata duplicate-time-key bug without retraining. Six new affected pairs c00/3987 and c04/5488,5567,5617,5632,5647 contain32 missing fits. Current final-training windows reach135126.77 and79793.86, above float16 limit65504, reproducing numerical overflow. Reuse E243's FP32-only recovery engine, same source rows/scalers/20 seeds/settings/stopping; preserve completed fits. Register automatic numerical-only AMP-to-FP32 fallback for subsequent failures within E241's already planned3240 fits, with no query-label selection or feature clipping. Resource errors propagate; failed FP32 attempts propagate. Freeze known batch before launch, stage32 outputs in E244 and publish atomically into E241; archive resolved failure evidence and record per-portfolio precision recovery counts. Temporarily reserve E241 worker0 slot on deepfour; resume after recovery. Refresh other E241 worker processes so fallback is active; checkpointed completed fits retained; ci-proto/E218 workers untouched. OUTSIDE results/metrics: results/reports/crypto/e244_e241_recovery/ and /scratch/danielco/e244_e241_recovery/. Historical/pretraining limitations and mixed-precision disclosure retained.",
+ "runner":"experiments/e244_e241_recovery.py","prefix":"e244_","scout_prefix":None,
+ "models":["lstm_scaled_seq","lstm_scaled_l1","lstm_mlp_residual","transformer_scaled_seq","transformer_scaled_l1","transformer_mlp_residual"],"expected_arms":32,"artifact_root":"results/reports/crypto/e244_e241_recovery",
+}
+
+
 
 
 
