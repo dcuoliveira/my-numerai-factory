@@ -282,6 +282,7 @@ def table_page(pdf, title, frame, headers):
     tb.auto_set_font_size(False)
     tb.set_fontsize(7.5)
     tb.scale(1, 1.4)
+    tb.auto_set_column_width(col=list(range(len(headers))))
     ax.set_title(title, fontsize=11, loc='left')
     pdf.savefig(fig)
     plt.close(fig)
@@ -386,8 +387,8 @@ def run_panel(pdf, tag, fold, seed, ridge_corr):
     a.set_ylim(-0.02, 1.05)
     a.set_title('4c resolution and movement (test)')
     a.legend(fontsize=7)
-    for a in axs.flat[:11]:
-        if a.has_data():
+    for k, a in enumerate(axs.flat[:11]):
+        if a.has_data() and k != 7:  # 4a's x axis is the target value, not epochs
             a.axvline(best, color='grey', ls='--', lw=0.8)
             a.set_xlabel('epoch', fontsize=7)
             a.tick_params(labelsize=7)

@@ -2932,6 +2932,30 @@ Scoring. Primary: common covered test keys (meta dates; rows every portfolio pre
 
 Launch: `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e246_lstm_walkforward.jobs` (three GPU workers, one card per host, claiming units from a lock-file queue). Root: `results/reports/crypto/e246_lstm_walkforward/` (prepared arrays, `fits/<unit>/`, logs, reports). Logs: `logs/cluster/e246_*.out`. Development-only: E205 selected these three formulas on dates overlapping the test window, so this is not an independent confirmation.
 
+**Findings (2026-12-02, 72/72 units, no failures).** Common covered sample, 429 test dates 2024-07-01..2026-02-19, three-seed rank average, NW(20) t vs pooled ridge / vs the per-asset historical-mean baseline:
+
+| model | CORR | MMC | payout | p.sharpe | dd(pay) | burn(d) | t vs pooled ridge | t vs baseline |
+|---|---|---|---|---|---|---|---|---|
+| per-asset hist. mean (ref) | 0.1171 | 0.0545 | 0.0662 | 0.650 | 3.38 | 104 | +2.21 | -- |
+| ridge per-asset (ref) | 0.1128 | 0.0518 | 0.0631 | 0.574 | 4.25 | 98 | +2.27 | -0.33 |
+| LSTM per-asset / PAYOUT | 0.0954 | 0.0460 | 0.0556 | 0.605 | 2.50 | 113 | +2.15 | -0.83 |
+| LSTM per-asset / CORR | 0.0927 | 0.0367 | 0.0459 | 0.537 | 2.84 | 123 | +1.88 | -1.73 |
+| LSTM panel / MSE | 0.0763 | 0.0169 | 0.0246 | 0.226 | 5.22 | 178 | +2.02 | -1.69 |
+| LSTM panel / CORR | 0.0773 | 0.0104 | 0.0181 | 0.201 | 4.89 | 172 | +0.84 | -2.08 |
+| ridge pooled (ref) | 0.0498 | 0.0032 | 0.0082 | 0.075 | 6.83 | 205 | -- | -2.21 |
+| LSTM per-asset / MSE | 0.0089 | 0.0052 | 0.0060 | 0.094 | 2.77 | 195 | -0.10 | -4.03 |
+| LSTM panel / PAYOUT | 0.0219 | -0.0118 | -0.0096 | -0.113 | 6.67 | 236 | -1.58 | -3.21 |
+
+- **No LSTM beats the per-asset historical mean of resolved labels.** Most of what pays on momentum3 is each coin's own level. The best LSTM, per-asset PAYOUT, comes close (t -0.83) with the shallowest drawdown in the table (2.50) but trails on level. Panel networks, which have no asset identity, sit far below.
+- **Per-asset MSE never trains.** Validation MSE rises from epoch 1 in all 12 units, so early stopping keeps the untrained net (best epoch 0), which scores ~0. P1 shows test CORR *improving* after epoch 0 on folds 0 and 2 while validation MSE worsens: on a few hundred rows per coin the MSE objective overfits the level and is blind to the ranking.
+- **Per-asset CORR and PAYOUT stop at epochs 1-5 (one 22)**, and the refit on train+validation lifts test CORR well above the selection model's (e.g. fold 2: 0.06-0.10 -> 0.10-0.14), i.e. the latest 126 labelled dates matter, consistent with a level-tracking signal.
+- **PAYOUT is the best loss per-asset and the worst on the panel.** The panel PAYOUT validation curve is noise around its epoch-0 value (spread +-0.04 between consecutive epochs), selected epochs scatter 0-49, and the refit for the selected count lands somewhere else: fold 1 seed 0 test CORR 0.084 (selection) -> 0.020 (refit), fold 3 seeds 0/1 0.046/0.001 -> -0.029/-0.037. Train objective falls steadily throughout (overfitting row of the pairing table); MMC on 4-date batches is too noisy a target for the shared network.
+- **Gradients are healthy everywhere** (no clipping, no penalty): the P4 envelopes rise slowly with no divergence, no gate block dies, 4b spread stays ~1e-2 (far above float spacing), distinct share 1.0. The failures are overfitting and selection noise, not optimisation.
+- Fold 3 (2026-01..02, 35 dates) is the hardest block for every variant.
+- Development-only, as registered.
+
+Reports: `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf`, `E246_training_diagnostics.pdf`; tables `all_model_window_rows.csv`, `diagnostics_fold_table.csv`.
+
 ### E247: Frozen TSFM states on the original v2.0 features, all eight H standardizations, design-C per-asset ridge (registered 2026-12-02)
 
 **Request.** "Take the original v2.0 dataset, break the panel into assets, forward pass each asset at a time into Timestral, Chronos-2, TabPFN-TS and t0, apply all available standardizations to generate combinations of datasets, concatenate/flatten the features and pass into ridge to predict each asset and then agg back into portfolios. Run this and report."
