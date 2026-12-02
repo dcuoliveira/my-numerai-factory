@@ -181,6 +181,17 @@ def report():
  E.save(ROOT/'COMPLETE.json',dict(models=18,report=str(ROOT/'E239_plus_E242_ciproto.pdf'),time=time.time()))
 
 
+def unclaimed_extract():
+ """Covered assets with no state file and no lock younger than 30 minutes."""
+ p=pd.read_parquet(ROOT/'panel.parquet');directory=SCR/'embeddings/ciproto';n=0
+ for asset,g in p.groupby('ucid'):
+  if not g.covered.any() or (directory/f'asset_{asset}.npz').exists():continue
+  lock=directory/f'asset_{asset}.lock'
+  if lock.exists() and time.time()-lock.stat().st_mtime<1800:continue
+  n+=1
+ return n
+
+
 def supervise():
  prepare();state=dict(owned={},attempts={})
  if (ROOT/'supervisor.json').exists():state=json.loads((ROOT/'supervisor.json').read_text())
@@ -203,6 +214,14 @@ def supervise():
     if not jobs:
      probes=[h for h in probes if h.name=='deepfive'];jobs=[budget.Job('e242_report',f'{B.PY} -u experiments/e242_ciproto.py report',cores=1,ram_gb=8)]
    pending=[j for j in jobs if 'nmr-'+j.name not in active and not ('nmr-'+j.name in state['owned'] and state['owned']['nmr-'+j.name] not in snap)]
+   # Resume fix (2026-12-02): an extractor that exits 0 because the remaining assets
+   # are locked by another extractor is not a failure. Launch extractors only for
+   # unclaimed assets; count only failed exits toward the retry cap.
+   _,failed=E.unit_states(snap)
+   for j in pending:
+    if 'nmr-'+j.name not in failed:state['attempts'][j.name]=0
+   if not ready:
+    free=unclaimed_extract();pending=[j for j in pending if not j.name.startswith('e242_extract') or (free:=free-1)>=0]
    for j in pending:
     if state['attempts'].get(j.name,0)>=3:raise RuntimeError('Retries exhausted: '+j.name)
    placements,waiting=budget.distribute(pending,probes,share=.30,gpu_slots=2)

@@ -227,6 +227,20 @@ def assemble():
     return complete
 
 
+def unclaimed_assets():
+    """Incomplete (config, asset) pairs with no live lock; stale locks count as free."""
+    plan=json.loads((ROOT/'plan.json').read_text());out=[]
+    for cid in IDS:
+        for asset in plan[cid]['assets']:
+            if all((ROOT/'fits'/f'{cid}_{f}_{v}'/'assets'/f'{asset}.json').exists() for f in FAMILIES for v in VARIANTS):continue
+            lock=SCR/'locks'/cid/f'{asset}.lock'
+            try:
+                if time.time()-lock.stat().st_mtime<=M.STALE_SECONDS:continue
+            except FileNotFoundError:pass
+            out.append((cid,asset))
+    return out
+
+
 def supervise():
     def interrupt(*_):raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,interrupt)
@@ -244,10 +258,18 @@ def supervise():
                     from dataclasses import replace
                     busy={host for unit,host in state['owned'].items() if unit in active and '_w' in unit}
                     probes=[replace(h,busy_gpus=tuple(range(h.gpus))) if h.name in busy else h for h in probes]
+                    # Resume fix (2026-12-02): a worker that exits 0 because every remaining
+                    # asset is claimed by another worker is not a failure. Launch only as many
+                    # workers as there are unclaimed incomplete assets, and count only failed
+                    # exits toward the retry cap.
+                    _,failed=E.unit_states(ss);free=len(unclaimed_assets())
                     for offset in range(WORKERS):
                         name=f'e241_w{offset}';unit='nmr-'+name
                         if unit in active:continue
                         if unit in state['owned'] and state['owned'][unit] not in ss:continue
+                        if unit not in failed:state['attempts'][name]=0
+                        if free<=0:continue
+                        free-=1
                         if state['attempts'].get(name,0)>=3:raise RuntimeError('Three worker attempts exhausted: '+name)
                         jobs.append(budget.Job(name,f'{B.PY} -u experiments/e241_sequence_controls.py worker --offset {offset}',cores=2,ram_gb=32,gpus=1))
                 placements,waiting=budget.distribute(jobs,probes,share=.30,gpu_slots=1)
