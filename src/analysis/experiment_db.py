@@ -4332,6 +4332,12 @@ STUDIES["E246"] = {
  "runner":"experiments/e246_lstm_walkforward.py","prefix":"e246_","scout_prefix":None,
  "models":["lstm_asset_mse","lstm_asset_corr","lstm_asset_payout","lstm_panel_mse","lstm_panel_corr","lstm_panel_payout"],"expected_arms":6,"artifact_root":"results/reports/crypto/e246_lstm_walkforward",
 }
+STUDIES["E247"] = {
+ "title":"Frozen TSFM states on the ORIGINAL v2.0 22 features, all eight H standardizations, design-C per-asset ridge",
+ "idea":"User asks to take the original v2.0 dataset, break the panel into assets, forward pass each asset at a time into Timestral, Chronos-2, TabPFN-TS and t0, apply all available standardizations, concatenate/flatten (design C), fit ridge per asset and aggregate back into portfolios, run and report. Panel = crypto/v2.0-e156-frozen (frozen v2.0) dated < 2026-02-20: 474,496 rows / 1,256 assets / 1,602 dates, identical keys and row order to the E206 spine; covered = all 22 native features finite (458,779 rows); uncovered rows are never origins, training rows or predictions, past NaN in context passed as missing. Context per asset = its own target20 (through D-35 calendar days) + 22 v2.0 features (through D), 256 dates, >=32 resolved labels; unchanged E206 extractor src.data_mani.e206_tsfm_embeddings (one asset per call). H standardizations: NORMS pooled/asset/cross_section/rolling/robust/l2 + ROW_NORMS dim/dim_center = 8; 4 TSFMs x 8 = 32 design-C per-asset dual ridges (33 alphas on 2024 validation MSE, rolling window 63/126/252 on validation, fresh final fit), E206 protocol and splits (test 2025-01-01..2026-02-19). Matched baseline: per-asset ridge on the 22 v2.0 features (E206.momentum_baseline on this panel). Scored on the common rows where all 33 predict; CORR / proxy MMC / payout / sharpe.p / maxdd.p, NW20 dpay vs feature ridge; second table compares recommended-norm rows with E206 (momentum3 inputs) on the intersected sample. TabPFN-TS extraction ~100+ compute-hours (E206: 1.14 s/origin). GPU workers one card per host (gpu-slots 1). OUTSIDE results/metrics: results/reports/crypto/e247_v20_tsfm_norms/; caches results/reports/crypto/e247_v20_tsfm_norms/cache/ (scratch at quota).",
+ "runner":"experiments/e247_v20_tsfm_norms.py","prefix":"e247_","scout_prefix":None,
+ "models":["timestral","t0","chronos2","tabpfnts"],"expected_arms":32,"artifact_root":"results/reports/crypto/e247_v20_tsfm_norms",
+}
 
 
 

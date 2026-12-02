@@ -1,0 +1,10 @@
+# E247: TSFM states on the original v2.0 22 features, 8 H standardizations x 4 TSFMs, design-C per-asset ridge
+# GPU extraction workers (one card per host, --gpu-slots 1): claim assets; cheap models first, TabPFN-TS last.
+cores=1 ram=16 gpu=1 name=e247_gpu_a -- python3 -u experiments/e247_v20_tsfm_norms.py extract --models chronos2,t0,timestral,tabpfnts
+cores=1 ram=16 gpu=1 name=e247_gpu_b -- python3 -u experiments/e247_v20_tsfm_norms.py extract --models t0,chronos2,timestral,tabpfnts
+cores=1 ram=16 gpu=1 name=e247_gpu_c -- python3 -u experiments/e247_v20_tsfm_norms.py extract --models timestral,chronos2,t0,tabpfnts
+# CPU helpers for the slow TabPFN-TS pass (E206: 1.14 s/origin); same claim protocol.
+cores=8 ram=24 name=e247_cpu_tabpfnts_a -- python3 -u experiments/e247_v20_tsfm_norms.py extract --models tabpfnts --device cpu
+cores=8 ram=24 name=e247_cpu_tabpfnts_b -- python3 -u experiments/e247_v20_tsfm_norms.py extract --models tabpfnts --device cpu
+# Orchestrator: waits for all four, collects, baseline, 32 fits (2 at a time), scores, PDF.
+cores=2 ram=56 name=e247_orchestrate -- python3 -u experiments/e247_v20_tsfm_norms.py all --workers 2
