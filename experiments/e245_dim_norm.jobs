@@ -1,10 +1,10 @@
 # E245: per-row (hidden-dimension) standardization, design C ridge on the four E206 TSFM states
-cores=4 ram=32 name=e245_timestral_dim -- python3 -u experiments/e245_dim_norm.py fit --model timestral --norm dim
-cores=4 ram=32 name=e245_timestral_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model timestral --norm dim_center
-cores=4 ram=32 name=e245_t0_dim -- python3 -u experiments/e245_dim_norm.py fit --model t0 --norm dim
-cores=4 ram=32 name=e245_t0_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model t0 --norm dim_center
-cores=4 ram=32 name=e245_chronos2_dim -- python3 -u experiments/e245_dim_norm.py fit --model chronos2 --norm dim
-cores=4 ram=32 name=e245_chronos2_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model chronos2 --norm dim_center
-cores=4 ram=32 name=e245_tabpfnts_dim -- python3 -u experiments/e245_dim_norm.py fit --model tabpfnts --norm dim
-cores=4 ram=32 name=e245_tabpfnts_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model tabpfnts --norm dim_center
+cores=1 ram=24 name=e245_timestral_dim -- python3 -u experiments/e245_dim_norm.py fit --model timestral --norm dim
+cores=1 ram=24 name=e245_timestral_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model timestral --norm dim_center
+cores=1 ram=24 name=e245_t0_dim -- python3 -u experiments/e245_dim_norm.py fit --model t0 --norm dim
+cores=1 ram=24 name=e245_t0_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model t0 --norm dim_center
+cores=1 ram=24 name=e245_chronos2_dim -- python3 -u experiments/e245_dim_norm.py fit --model chronos2 --norm dim
+cores=1 ram=24 name=e245_chronos2_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model chronos2 --norm dim_center
+cores=1 ram=24 name=e245_tabpfnts_dim -- python3 -u experiments/e245_dim_norm.py fit --model tabpfnts --norm dim
+cores=1 ram=24 name=e245_tabpfnts_dim_center -- python3 -u experiments/e245_dim_norm.py fit --model tabpfnts --norm dim_center
 cores=1 ram=8 name=e245_score -- python3 -u experiments/e245_dim_norm.py score --wait
