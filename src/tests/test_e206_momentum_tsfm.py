@@ -175,3 +175,27 @@ def test_service_names_and_running_gpu_capacity_are_accounted_for():
     adjusted=E.placement_hosts([host],owners,active)
     placed,waiting=distribute([Job('second','true',gpus=1)],adjusted,share=.6)
     assert not placed and len(waiting)==1
+
+
+def test_row_norms_use_only_each_rows_own_dimensions():
+    rng = np.random.default_rng(3)
+    h = rng.normal(2., 3., (40, 16)).astype(np.float16)
+    h[5] = 7.                                    # constant row
+    valid = np.ones(40, bool); valid[[1, 9]] = False
+    assets = np.repeat(np.arange(4), 10); dates = np.tile(np.arange(10), 4)
+    fit = np.zeros(40, bool)                     # no fit rows needed
+    z, _ = N.normalize(h, assets, dates, valid, fit, 'dim')
+    c, _ = N.normalize(h, assets, dates, valid, fit, 'dim_center')
+    x = h.astype(np.float64)
+    centered = x-x.mean(1, keepdims=True)
+    np.testing.assert_allclose(c[valid], centered[valid], atol=1e-5)
+    good = valid.copy(); good[5] = False
+    np.testing.assert_allclose(z[good], (centered/centered.std(1, keepdims=True))[good], atol=1e-5)
+    np.testing.assert_allclose(z[good].mean(1), 0, atol=1e-6)
+    np.testing.assert_allclose(z[good].std(1), 1, atol=1e-5)
+    assert (z[5] == 0).all() and (c[5] == 0).all()
+    assert np.isnan(z[[1, 9]]).all() and np.isnan(c[[1, 9]]).all()
+    # A row's output does not move when any other row changes.
+    h2 = h.copy(); h2[np.arange(40) != 7] *= 5
+    z2, _ = N.normalize(h2, assets, dates, valid, fit, 'dim')
+    np.testing.assert_array_equal(z2[7], z[7])

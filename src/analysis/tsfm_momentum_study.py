@@ -5,6 +5,9 @@ from scipy.stats import rankdata
 
 MODELS = ['timestral', 't0', 'chronos2', 'tabpfnts']
 NORMS = ['pooled', 'asset', 'cross_section', 'rolling', 'robust', 'l2']
+# Per-row standardizations over the row's own hidden dimensions (E245). Kept out of
+# NORMS so the E206-family grids, which iterate NORMS, are unchanged.
+ROW_NORMS = ['dim', 'dim_center']
 DESIGNS = ['A', 'B', 'C']
 ALPHAS = np.logspace(-4, 4, 33)
 ROLLING = [63, 126, 252]
@@ -89,6 +92,21 @@ def normalize(h, assets, dates, valid, fit, kind, window=126):
         x = np.asarray(h[valid], np.float64)
         length = np.linalg.norm(x, axis=1)
         out[valid] = x/np.maximum(length[:, None], FLOOR)
+    elif kind in ROW_NORMS:
+        # One (asset, t) row at a time, reference = that row's own q coordinates: the
+        # scalar row mean is removed from every dimension ('dim' also divides by the row's
+        # population sd, i.e. LayerNorm without affine). Uses no other row, date or label,
+        # so it needs no fit references and is identical for selection and final phases.
+        idx = np.flatnonzero(valid)
+        for start in range(0, len(idx), 65536):
+            rows = idx[start:start+65536]
+            x = np.asarray(h[rows], np.float64)
+            x = x-x.mean(axis=1, keepdims=True)
+            if kind == 'dim':
+                sd = x.std(axis=1, keepdims=True)
+                x = np.where(sd < FLOOR, 0., x/np.where(sd < FLOOR, 1., sd))
+            out[rows] = x
+        refs = dict(reference=np.array('row own dimensions'), scaled=np.array(kind == 'dim'))
     else:
         raise ValueError(kind)
     return out, refs

@@ -4318,6 +4318,12 @@ STUDIES["E244"] = {
 }
 
 
+STUDIES["E245"] = {
+ "title":"Per-row hidden-dimension standardization of TSFM states, design C ridge",
+ "idea":"User asks to add a standardization that, for each (asset, t), removes the mean across the hidden-state dimensions from every dimension, and run the ridge on the selected TSFMs' states with it. New src.analysis.tsfm_momentum_study.ROW_NORMS: dim (row minus own mean, divided by own sd, LayerNorm without affine) and dim_center (row minus own mean only); no fit statistics, row uses only itself. Four E206 frozen states (Timestral, t0, Chronos-2, TabPFN-TS) x 2 =8 per-asset dual-ridge portfolios, design C only, E206 protocol unchanged (same H_rows, common training rows, 33 alphas on 2024 validation MSE, fresh final fit, 35-day wall). Scored on E206's common universe 40652 rows/297 dates with E206's scorer (parity-checked against stored scores) and ranked with the 24 E206 design-C ridge rows; paired NW20 delta vs each model's best E206 standardization. OUTSIDE results/metrics: results/reports/crypto/e245_dim_norm/; normalized H and ridge parameters /scratch/danielco/e245_dim_norm/ (E206 embeddings/common rows symlinked read-only).",
+ "runner":"experiments/e245_dim_norm.py","prefix":"e245_","scout_prefix":None,
+ "models":["timestral","t0","chronos2","tabpfnts"],"expected_arms":8,"artifact_root":"results/reports/crypto/e245_dim_norm",
+}
 
 
 
