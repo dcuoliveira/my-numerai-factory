@@ -1,0 +1,5 @@
+# E246: walk-forward LSTM, MSE/CORR/PAYOUT x asset/panel; three GPU workers sharing a lock-file queue.
+# python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e246_lstm_walkforward.jobs
+cores=1 ram=16 gpu=1 name=e246_w0 -- python3 -u experiments/e246_lstm_walkforward.py worker
+cores=1 ram=16 gpu=1 name=e246_w1 -- python3 -u experiments/e246_lstm_walkforward.py worker
+cores=1 ram=16 gpu=1 name=e246_w2 -- python3 -u experiments/e246_lstm_walkforward.py worker

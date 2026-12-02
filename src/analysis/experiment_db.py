@@ -4326,6 +4326,14 @@ STUDIES["E245"] = {
 }
 
 
+STUDIES["E246"] = {
+ "title":"Walk-forward LSTM on momentum3: PyTorch-default head, 60x1, L84, Adam; MSE/CORR/PAYOUT x per-asset/panel",
+ "idea":"User asks to change our E239/E241 LSTM to: PyTorch-default head init; 60 hidden, 1 layer, sequence 84; Adam with fixed lr (1e-3), no weight decay; expanding-window walk-forward refit every 6 months with causal target20 splits; try the same network on CORR, PAYOUT and MSE losses, per-asset and panel, on crypto/v2.0-e205-ts-momentum3 (33 own-history TS momentum bins, inputs x-0.5, no TSFM states). Kept from ours: sigmoid output on the last step, input dropout (fixed 0.1), validation early stopping on the training objective (max 150, patience 15) then a fresh refit on train+val for the selected epoch count, fp32. One custom LSTM cell for both modes (exactly nn.LSTM maths and default init); per-asset = independent parameter blocks per asset (>=80 selection-train rows), trained jointly in whole-date batches (4 dates) so CORR/PAYOUT are cross-sectional per date; panel = one shared block. Sequence = the asset's last 84 covered rows up to D (masked left padding). Losses: MSE; CORR = -mean per-date Pearson; PAYOUT = -mean per-date (0.1*Pearson + z-scored-prediction MMC vs rank-gaussianised meta), MMC term only on meta dates (meta exists from 2024-05-07, so early folds are CORR-dominated). Refits R = 2024-07-01, 2025-01-01, 2025-07-01, 2026-01-01; labelled rows dated <= R-35 calendar days; validation = last 126 eligible dates; selection-train <= validation start - 35 days; test [R, next R), last to 2026-02-19. 2 modes x 3 losses x 4 folds x 3 seeds = 72 units; 6 seed-averaged portfolios. References on the same folds: per-asset historical-mean baseline (routing fallback), pooled ridge, per-asset ridge. Scored on common covered meta-date test keys plus routed full-universe; payout-sorted performance PDF with cumulative payout, and a training-diagnostics PDF (loss, CORR/MMC train/val/test, per-gate gradients, weights, prediction dynamics, walk-forward P1-P4). Three Vision GPU workers (one card per host, gpu-slots 1). OUTSIDE results/metrics: results/reports/crypto/e246_lstm_walkforward/. Development-only; E205 chose these 3 formulas on dates overlapping the test window.",
+ "runner":"experiments/e246_lstm_walkforward.py","prefix":"e246_","scout_prefix":None,
+ "models":["lstm_asset_mse","lstm_asset_corr","lstm_asset_payout","lstm_panel_mse","lstm_panel_corr","lstm_panel_payout"],"expected_arms":6,"artifact_root":"results/reports/crypto/e246_lstm_walkforward",
+}
+
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
