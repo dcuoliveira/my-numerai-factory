@@ -313,6 +313,15 @@ what `results_table.target_of` is for, and 59 runs in `results/` are affected.
 Also: name anything excluded. A table that silently drops an arm reads as "this is
 everything" when it is not.
 
+**Report risk in BTC-USD bear markets too.** Put `bear p.sharpe` and `bear dd(pay)` next
+to `p.sharpe` and `dd(pay)`: the same two statistics on the dates inside peak-to-trough
+falls of at least 20% in the BTC-USD close. Shade those periods on the cumulative-payout
+plot. Take everything from `src/analysis/btc_regimes.py`, never a local copy. The labels
+are ex post, so they slice a backtest and are never a feature. `bear dd(pay)` sums fewer
+dates than `dd(pay)`, so print the bear-date count and the period list. The
+`crypto-experiment-reporting` skill has the recipe, and E246 is the reference
+implementation.
+
 ## Diagnosing neural-network training
 
 A curve of the metric alone is not a diagnosis. Any torch network that is trained,

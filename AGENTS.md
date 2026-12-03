@@ -129,6 +129,29 @@ If the pre-stage fails, the slot goes out as the CU leg alone and the round repo
 The heads are never refitted. `python3 -m src.live.jaci parity` re-runs the E216 gates
 against the stored E206/E214 artifacts.
 
+## BTC-USD bear-market risk in performance reports
+
+Every performance table also reports risk measured inside BTC-USD bear markets. Put
+`bear p.sharpe` and `bear dd(pay)` next to `p.sharpe` and `dd(pay)`. They are the payout
+sharpe and the max drawdown of the cumulative payout, computed on the bear dates only.
+Shade the same periods in grey on the cumulative-payout plot. Use
+`src/analysis/btc_regimes.py` (`bear_periods`, `bear_summary`, `shade_bears`,
+`describe`), never a local copy. `python3 -m src.analysis.btc_regimes` lists the periods.
+
+- **What counts as a bear market.** A peak-to-trough leg of the BTC-USD close
+  (`data/crypto/spot/ohlcv.parquet`) that falls at least 20%, found with a zigzag. A fall
+  still under way counts up to its low so far.
+- **The labels are ex post.** They are for slicing a backtest, never a live feature or a
+  gate.
+- **Dates are prediction dates.**
+- **Bear dates are cumulated in order.** So `bear dd(pay)` sums fewer dates than
+  `dd(pay)` and is not comparable to it.
+- **Print the bear-date count and the period list under the table.** Compare bear
+  columns only across rows on the same dates.
+
+E246 is the reference implementation (`experiments/e246_report.py`). There the panel
+CORR LSTM kept a full-window p.sharpe of 0.20 but fell to 0.07 in bear markets.
+
 ## Report presentation
 
 Omit the **Frozen protocol** section and raw configuration/manifest dumps from

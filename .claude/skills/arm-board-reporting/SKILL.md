@@ -70,6 +70,15 @@ The largest and most repeatable effect found in the LightGBM study was invisible
 in the mean: leaf 50 on a wide feature set roughly HALVES max drawdown
 (0.18-0.35 against 0.42-1.17) at indistinguishable payout.
 
+Add the same risk measured inside BTC-USD bear markets. These are peak-to-trough falls
+of at least 20% in the BTC close. Put `bear p.sharpe` and `bear dd(pay)` next to the
+full-window columns, and shade the periods on the cumulative-payout plot. Take both from
+`src/analysis/btc_regimes.py` (`bear_periods`, `bear_summary`, `shade_bears`). The labels
+are ex post, so they are for slicing a backtest only. `bear dd(pay)` sums fewer dates
+than `dd(pay)`, so print the bear-date count. In E246 the panel CORR LSTM kept a
+full-window p.sharpe of 0.20 but fell to 0.07 in bear markets. The
+`crypto-experiment-reporting` skill has the full recipe.
+
 ### 5. Would a second arm actually add anything?
 
 Payout cannot answer this; prediction correlation can. Rank predictions within

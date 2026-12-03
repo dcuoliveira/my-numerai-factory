@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 
 from experiments import e246_lstm_walkforward as E  # noqa: E402
+from src.analysis.btc_regimes import BEAR_DROP, bear_periods, bear_summary, describe, shade_bears  # noqa: E402
 from src.prediction.metrics import per_period_bmc, per_period_corr  # noqa: E402
 
 ROOT = E.ROOT
@@ -61,59 +62,6 @@ def summary(s):
                 corr_maxdd=float((ccum.cummax() - ccum).max()),
                 payout=pay.mean(), payout_sharpe=pay.mean() / pay.std(ddof=0), payout_maxdd=dd,
                 calmar=pay.mean() / dd if dd > 0 else np.nan, burn=int((pay < 0).sum()), n_dates=len(pay))
-
-
-BEAR_DROP = 0.20
-
-
-def btc_bear_periods(th=BEAR_DROP):
-    """BTC-USD bear markets: every peak-to-trough leg of the BTC close that falls >= th (20%), found by a
-    zigzag that alternates peaks and troughs whose swings are >= th. Labels are ex post (the peak is only
-    known once the fall happens), which is fine for slicing a backtest, never for a live signal."""
-    d = pd.read_parquet(REPO / 'data/crypto/spot/ohlcv.parquet', columns=['symbol', 'date', 'close'])
-    s = d[d['symbol'] == 'BTC'].sort_values('date').set_index('date')['close'].dropna()
-    piv, mode = [], None
-    hi_i = lo_i = s.index[0]
-    hi = lo = s.iloc[0]
-    for t, p in s.items():
-        if mode in (None, 'up'):
-            if p > hi:
-                hi, hi_i = p, t
-            if p <= hi * (1 - th):
-                piv.append(('peak', hi_i, hi))
-                mode, lo, lo_i = 'down', p, t
-                continue
-        if mode in (None, 'down'):
-            if p < lo:
-                lo, lo_i = p, t
-            if p >= lo * (1 + th):
-                piv.append(('trough', lo_i, lo))
-                mode, hi, hi_i = 'up', p, t
-    if mode == 'down':                       # an unfinished fall still counts, up to its low so far
-        piv.append(('trough', lo_i, lo))
-    out = []
-    for a, b in zip(piv, piv[1:]):
-        if a[0] == 'peak' and b[0] == 'trough':
-            out.append((a[1], b[1], 1 - b[2] / a[2]))
-    return out
-
-
-def in_bear(dates, periods):
-    dates = pd.DatetimeIndex(dates)
-    m = np.zeros(len(dates), bool)
-    for a, b, _ in periods:
-        m |= (dates >= a) & (dates <= b)
-    return m
-
-
-def bear_summary(s, periods):
-    """p.sharpe and dd(pay) on the bear-market dates only (cumulated over those dates, in order)."""
-    pay = s['payout'][in_bear(s.index, periods)]
-    if len(pay) < 2:
-        return dict(bear_payout_sharpe=np.nan, bear_payout_maxdd=np.nan, bear_n=len(pay))
-    cum = pay.cumsum()
-    return dict(bear_payout_sharpe=pay.mean() / pay.std(ddof=0),
-                bear_payout_maxdd=float((cum.cummax() - cum).max()), bear_n=len(pay))
 
 
 def load():
@@ -181,7 +129,7 @@ def perf():
     base = keys.iloc[common].reset_index().rename(columns={'index': 'row'})
     base['fold'] = fold_of_dates(base['date'])
     assert (base['fold'] >= 0).all()
-    bears = btc_bear_periods()
+    bears = bear_periods()
     S, rows = {}, []
     for t in tags:
         fr = base.assign(prediction=preds[t].loc[common].to_numpy())
@@ -251,7 +199,6 @@ def perf():
             f'Missing variants (not finished): {missing or "none"}.',
             'Development-only: E205 selected these three formulas on dates overlapping the test window.'])
         tw0, tw1 = S[tags[0]].index.min(), S[tags[0]].index.max()
-        bw = [(a, b, x) for a, b, x in bears if b >= tw0 and a <= tw1]
         nb = int(table['bear_n'].iloc[0])
         cols = ['model', 'corr', 'mmc', 'corr_sharpe', 'payout', 'payout_sharpe', 'payout_maxdd',
                 'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn',
@@ -263,16 +210,14 @@ def perf():
                    note='bear p.sharpe / bear dd(pay): payout sharpe and max drawdown of the cumulative payout on the '
                         f'{nb} test dates inside BTC-USD bear markets\n(peak-to-trough falls of >= {BEAR_DROP:.0%} in the '
                         'BTC close; dates are prediction dates; labels are ex post). Periods in the test window:\n' +
-                        '; '.join(f'{a:%Y-%m-%d} -> {b:%Y-%m-%d} (-{x:.0%})' for a, b, x in bw))
+                        describe(bears, tw0, tw1))
         fig, ax = plt.subplots(figsize=(11.7, 7))
         for t in table['tag']:
             ls = '--' if t in REFS else '-'
             ax.plot(S[t].index, S[t]['payout'].cumsum(), ls, lw=1.6 if t not in REFS else 1.2, label=LABEL[t])
         for f in folds[1:]:
             ax.axvline(pd.Timestamp(f['refit']), color='grey', lw=0.6, ls=':')
-        for k, (a, b, x) in enumerate(bw):
-            ax.axvspan(max(a, tw0), min(b, tw1), color='grey', alpha=0.15, lw=0,
-                       label=f'BTC-USD bear market (>= {BEAR_DROP:.0%} fall)' if k == 0 else None)
+        shade_bears(ax, bears, tw0, tw1)
         ax.set_xlim(tw0, tw1)
         ax.set_title('Cumulative payout, common covered sample (dotted lines = refits; shaded = BTC-USD bear markets)')
         ax.legend(fontsize=8, ncol=2)

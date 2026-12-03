@@ -94,6 +94,42 @@ common window and print `n` beside it (or use the rate `burn(d)/n`). State the c
 when you report it — a 20-day target overlaps ~95% period to period, so this is time
 under water, not that many independent losing bets.
 
+Report risk in BTC-USD bear markets too, because a full-window sharpe can hide a
+model that only works when the market rises. Add two columns next to `p.sharpe` and
+`dd(pay)`: `bear p.sharpe` and `bear dd(pay)`, the same two statistics on the bear
+dates only. Shade the same periods in grey on the cumulative-payout plot. Use the
+shared module `src/analysis/btc_regimes.py`, not a local copy, so every report uses the
+same periods:
+
+```python
+from src.analysis.btc_regimes import bear_periods, bear_summary, describe, shade_bears
+bears = bear_periods()                         # (peak, trough, fall), BTC close, >= 20% falls
+row.update(bear_summary(s, bears))             # s: per-date frame with 'payout', rebuilt per period
+shade_bears(ax, bears, start, end)             # on the cumulative-payout axis
+note = describe(bears, start, end)             # list the periods under the table
+```
+
+`python3 -m src.analysis.btc_regimes` prints the periods. The rules behind them:
+
+- **What counts as a bear market.** A bear market is a peak-to-trough leg of the
+  BTC-USD close (`data/crypto/spot/ohlcv.parquet`) that falls at least 20%. The legs
+  come from a zigzag; a fall still under way counts up to its low so far.
+- **The labels are ex post.** A peak is known only after the fall from it. So the
+  periods slice a backtest; they are never a live feature or a gate. Say so under
+  the table.
+- **Dates are prediction dates.** Payout for date D resolves over D+2..D+30, so a
+  bear window tags the predictions made inside it.
+- **The bear dates are cumulated in order, skipping the gaps between bear periods.**
+  So `bear dd(pay)` is not comparable to the full-window `dd(pay)`. It sums fewer
+  dates, which is the `calmar` / `burn(d)` caveat again.
+- **Print the bear-date count and the period list** (for example "180 of 429 dates";
+  `describe`), and compare bear columns only across rows on the same dates.
+
+E246 is the reference (`experiments/e246_report.py`). There, per-asset CORR held a
+higher bear p.sharpe (0.632) than its full-window one (0.537). The panel CORR model
+lost most of its sharpe in bear markets (0.201 to 0.068), which the full-window table
+did not show.
+
 ### Verify a baseline before trusting a comparison
 
 When reproducing a deployed slot, check the rerun reproduces the registry's
@@ -252,7 +288,9 @@ get wrong here, and the correction lands after the user has already waited.
 - The baseline reproduces its registry / prior numbers, if it claims to be a
   reproduction.
 - The comparison is paired, Newey-West at lag 20, on an inner join of periods.
-- Both level (corr, mmc, payout) and risk (sharpe, max_dd) are reported.
+- Both level (corr, mmc, payout) and risk (sharpe, max_dd) are reported, over the
+  full window AND on BTC-USD bear dates (`bear p.sharpe`, `bear dd(pay)` from
+  `src.analysis.btc_regimes`), with the bear periods shaded on the cumulative plot.
 - Any fitted feature block's boundary is verified against the scored block, with
   the dates stated.
 - A null result is written as the finding, with its interval — not as a failure.
