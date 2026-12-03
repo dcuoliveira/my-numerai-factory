@@ -4339,6 +4339,12 @@ STUDIES["E247"] = {
  "models":["timestral","t0","chronos2","tabpfnts"],"expected_arms":32,"artifact_root":"results/reports/crypto/e247_v20_tsfm_norms",
 }
 
+STUDIES["E248"] = {
+ "title":"Per-asset Transformer on momentum3, PAYOUT loss: E246's best LSTM cell with the network swapped",
+ "idea":"User asks to run a torch Transformer with parameterization similar to E246's LSTM per-asset / PAYOUT, optimising the same loss. Everything but the network is E246's code, imported (experiments/e246_lstm_walkforward.py): crypto/v2.0-e205-ts-momentum3 33 TS momentum bins (x-0.5), sequence = the asset's last 84 covered rows (masked left padding), per-asset independent parameter blocks (>=80 selection-train rows) trained jointly in 4-date batches, PAYOUT loss = -mean per-date (0.1*Pearson + MMC vs rank-gaussianised meta), Adam lr 1e-3 no weight decay, early stopping on validation PAYOUT (max 150, patience 15), fresh refit on train+val for the selected epochs, same 4 causal target20 folds (refits 2024-07/2025-01/2025-07/2026-01, label wall 35d, val 126 dates), 3 seeds rank-averaged. Network: dropout 0.1 on x -> Linear(33,60) + sinusoidal position -> one post-norm nn.TransformerEncoderLayer(d_model 60, nhead 4, dim_feedforward 120, dropout 0.1, relu) with key-padding mask -> last position -> Linear(60,1) -> sigmoid; PyTorch-default init throughout (checked vs nn.TransformerEncoderLayer to 6e-8). ~31.6k params per asset block vs the LSTM's ~22.6k (dim_feedforward 120 instead of the default 2048, which would be ~270k). 4 folds x 3 seeds = 12 units, 1 portfolio. Compared with E246's lstm_asset_payout and the refs (per-asset hist mean, per-asset/pooled ridge) on common covered meta-date keys, incl. BTC-USD bear-market p.sharpe/dd(pay); performance + training-diagnostics PDFs. Three Vision GPU workers, one card per host (gpu-slots 1). OUTSIDE results/metrics: results/reports/crypto/e248_transformer_walkforward/ (prepared arrays, refs and the E246 LSTM units are symlinks into the E246 root). Development-only, as E246.",
+ "runner":"experiments/e248_transformer_walkforward.py","prefix":"e248_","scout_prefix":None,
+ "models":["tf_asset_payout"],"expected_arms":1,"artifact_root":"results/reports/crypto/e248_transformer_walkforward",
+}
 
 
 if __name__ == "__main__":

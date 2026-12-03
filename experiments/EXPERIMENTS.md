@@ -2965,3 +2965,30 @@ Reports: `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf`, `E
 **Launch.** `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e247_v20_tsfm_norms.jobs`: three GPU extraction workers (one card per host) claim assets in the order Chronos-2, t0, Timestral, TabPFN-TS, plus a CPU orchestrator (`all --workers 2`) that waits, collects, fits the 32 heads and the baseline, scores and prints the PDF on lovelace. Cost from E206 timings and about 1.7x E206's origins: roughly 5/5/7.5 GPU-hours for Chronos-2/t0/Timestral, and 100+ compute-hours for TabPFN-TS (E206 ran at 1.14 s/origin).
 
 **Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/` (fits, `E247_summary.csv`, `E247_vs_E206_inputs.csv`, `E247_v20_tsfm_norms.pdf`); caches in `results/reports/crypto/e247_v20_tsfm_norms/cache/` (`/scratch/danielco` was at quota; normalized H is kept in RAM).
+
+### E248: Per-asset Transformer on momentum3, PAYOUT loss (registered 2026-12-03)
+
+User: "run a transformer torch model with similar parameterization as LSTM per-asset / PAYOUT and optimizing the same loss function."
+
+Design. E246's protocol, with only the network swapped. The runner imports E246's code for everything else, so nothing else can drift:
+- the data (33 momentum3 bins, `x - 0.5`, the asset's last 84 covered rows)
+- the per-asset parameter blocks (assets with >= 80 selection-train rows, trained jointly in 4-date batches)
+- the PAYOUT objective
+- Adam lr 1e-3 with no weight decay
+- early stopping on validation PAYOUT (max 150, patience 15), then a fresh refit on train+val
+- the four causal folds and their walls
+- the diagnostics snapshots
+- the 3-seed rank average
+
+Network:
+- dropout 0.1 on the input
+- Linear(33, 60) plus a sinusoidal position code
+- one post-norm `nn.TransformerEncoderLayer` (d_model 60, nhead 4, dim_feedforward 120, dropout 0.1, relu), with a key-padding mask on the left-padded steps
+- the last position (date D) -> Linear(60, 1) -> sigmoid
+- PyTorch-default init throughout
+
+Width, depth, sequence length, input dropout and head match the LSTM. dim_feedforward is 120 instead of PyTorch's 2048, which keeps a block at about 31.6k parameters against the LSTM's 22.6k; the default would give about 270k per asset. The smoke test checks the per-asset implementation against `nn.TransformerEncoderLayer` (max difference 6e-8), and checks that masked padding equals a shorter sequence. Grid: 4 folds x 3 seeds = 12 units.
+
+Scoring. The same common covered keys as E246, against E246's `lstm_asset_payout` and the references. The tables carry full-window and BTC-USD bear-market p.sharpe and dd(pay), plus paired NW(20) deltas. The cumulative payout plot shades the bear markets. A training-diagnostics PDF covers the walk-forward pages and per-fold panels, with gradients per block (in_proj, W_q, W_k, W_v, attn_out, ffn_1, ffn_2, layernorm, head).
+
+Launch: `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e248_transformer_walkforward.jobs`. That starts three GPU workers, one card per host, on E246's lock-file queue. Root: `results/reports/crypto/e248_transformer_walkforward/`; the prepared arrays, refs and E246 LSTM units in it are symlinks into the E246 root. Logs: `logs/cluster/e248_*.out`. This is development-only, like E246.
