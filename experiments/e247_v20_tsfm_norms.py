@@ -203,7 +203,10 @@ def run_all(workers):
     while not all(E.extraction_complete(m, p) for m in N.MODELS):
         if time.time()-last > 600:
             E.recover_locks(); last = time.time()
-            E.save(ROOT/'status.json', dict(stage='extracting', progress=progress(), time=time.time()))
+            try:
+                E.save(ROOT/'status.json', dict(stage='extracting', progress=progress(), time=time.time()))
+            except Exception as error:
+                print('status write skipped:', error, flush=True)
         time.sleep(60)
     if not (ROOT/'EMBEDDINGS_READY.json').exists():
         E.save(ROOT/'status.json', dict(stage='collecting', time=time.time())); collect()
@@ -228,9 +231,16 @@ def progress():
     wanted = set(map(str, p.loc[p.covered, 'ucid'].unique())); out = {}
     for m in N.MODELS:
         d = SCR/'embeddings'/m
-        done = [f for f in d.glob('asset_*.json') if not f.name.endswith(('progress.json', 'error.json'))] if d.exists() else []
-        rows = sum(json.loads(f.read_text()).get('rows', 0) for f in done)
-        sec = sum(json.loads(f.read_text()).get('seconds', 0) for f in done)
+        # Only finished-asset records; workers' atomic-rename temp files (*.tmp.json) can vanish mid-glob.
+        done = [f for f in d.glob('asset_*.json') if '.tmp.' not in f.name and not f.name.endswith(('progress.json', 'error.json'))] if d.exists() else []
+        records = []
+        for f in done:
+            try:
+                records.append(json.loads(f.read_text()))
+            except (FileNotFoundError, ValueError):
+                continue
+        rows = sum(r.get('rows', 0) for r in records)
+        sec = sum(r.get('seconds', 0) for r in records)
         out[m] = dict(assets_done=len(done), assets=len(wanted), origins_done=rows, gpu_hours=round(sec/3600, 2))
     return out
 
