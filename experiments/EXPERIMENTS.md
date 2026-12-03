@@ -2992,3 +2992,28 @@ Width, depth, sequence length, input dropout and head match the LSTM. dim_feedfo
 Scoring. The same common covered keys as E246, against E246's `lstm_asset_payout` and the references. The tables carry full-window and BTC-USD bear-market p.sharpe and dd(pay), plus paired NW(20) deltas. The cumulative payout plot shades the bear markets. A training-diagnostics PDF covers the walk-forward pages and per-fold panels, with gradients per block (in_proj, W_q, W_k, W_v, attn_out, ffn_1, ffn_2, layernorm, head).
 
 Launch: `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e248_transformer_walkforward.jobs`. That starts three GPU workers, one card per host, on E246's lock-file queue. Root: `results/reports/crypto/e248_transformer_walkforward/`; the prepared arrays, refs and E246 LSTM units in it are symlinks into the E246 root. Logs: `logs/cluster/e248_*.out`. This is development-only, like E246.
+
+### E249: Random-feature controls on momentum3 -- RFF and ROCKET through E206's heads (registered 2026-12-03)
+
+User: "ok then create and run this suggested study" -- the RFF design proposed in chat. Random Fourier features of the 33 momentum3 bins and ROCKET random convolutions over each asset's history, at D in {256, 1024, 4096}, two kernels, two bandwidth multiples, five seeds, per-asset and pooled fixed-effect ridge, against the momentum ridge, the per-asset mean and E206's TSFM rows, with paired NW20 deltas.
+
+Questions.
+- Q1 (primary): does a pretrained TSFM state H beat a random, untrained nonlinear projection of the same information at comparable width, through the same design-C per-asset dual ridge? ROCKET sees what the TSFMs see (target history through D-35 plus the 33 covariates, 256-row context); RFF sees only the 33 bins at D.
+- Q2: does a kernel model on the 33 bins beat the linear momentum ridge, once per-asset level is controlled (per-asset heads, asset fixed effects, per-asset mean reference)?
+
+Inputs. E206's frozen panel (`results/reports/crypto/e206_momentum3_tsfm/panel.parquet`, from `crypto/v2.0-e205-ts-momentum3`), bins fed as `x - 0.5`. E206 splits and wall: train through 2023-11-27, validation 2024, test 2025-01-01..2026-02-19, 35-day label wall. Fit rows are E206's common causal rows (`common_rows.npy`), so every head trains on the same sample as the TSFM rows. Covered rows only are predicted.
+
+Representations (nothing trained; W drawn once per seed):
+- RFF: z(x) = sqrt(2/D) cos(Wx + b). rbf: W ~ N(0, 1/l^2); laplace: W ~ Cauchy(0, 1/l). l = multiple x median pairwise distance (L2 for rbf, L1 for laplace) of 3,000 training rows; multiples {1, 2}. D {256, 1024, 4096}. 12 configs.
+- ROCKET: K random causal dilated kernels (length 7/9/11, random channel subset, mean-centred N(0,1) weights, bias U(-1,1), dilation up to the 256-row window) on 34 channels: the 33 bins and the resolved-target series (latest label dated <= t-35 days), NaN -> 0 after centring. Features = PPV and max of each kernel over the trailing 256 rows, 2K = {256, 1024, 4096}. Pooled-standardised on each phase's fit rows. 3 configs.
+- 15 configs x 5 seeds = 75 draws.
+
+Heads (each draw goes through all three):
+- C: E206 per-asset design-C dual ridge: the concatenation over the training vocabulary (>= 60 common train rows) through E206's kernel, 33 alphas (1e-4..1e4) chosen per asset on 2024 validation MSE, fresh final fit.
+- A: the same per-asset dual ridge on the asset's own representation.
+- FE: one pooled primal ridge over all assets with unpenalised asset fixed effects (within transform), alpha logspace(-4, 8, 49) on pooled validation MSE, fresh final fit.
+- 225 fits. Predictions are averaged over the 5 seeds per config and head (45 rows); per-seed scores kept.
+
+Scoring. E206's common test universe (40,652 rows, 297 dates) and scorer, E206 rows replayed to parity. Columns CORR, MMC (historical-meta proxy), c.sharpe, dd(corr), payout, p.sharpe, dd(pay), calmar, burn(d), BTC-USD bear p.sharpe / dd(pay), n. References: E206's momentum ridge, per-asset historical mean of final-fit labels, E206's recommended design-C TSFM rows (chronos2 rolling, t0 rolling, timestral robust, tabpfnts asset). Paired NW20 dpay of every row vs the momentum ridge (Q2) and of each TSFM row vs each random control on head C (Q1). The test window was inspected by E206-E248, so this is descriptive.
+
+Launch: `python3 -m src.cluster run --jobs experiments/e249_rff_momentum3.jobs` -- 15 CPU jobs (one per config, 5 seeds sequential) plus `score --wait`. Root `results/reports/crypto/e249_rff_momentum3/` (fits, `E249_table.csv`, `E249_rff_momentum3.pdf`). Logs `logs/cluster/e249_*.out`.

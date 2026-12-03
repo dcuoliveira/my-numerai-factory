@@ -4347,6 +4347,14 @@ STUDIES["E248"] = {
 }
 
 
+STUDIES["E249"] = {
+ "title":"Random-feature controls on momentum3: RFF and ROCKET through E206's heads",
+ "idea":"User asks whether random, untrained nonlinear representations explain what E206's pretrained TSFM states buy. Q1: does a TSFM state H beat a random projection of the same inputs at matched width through the same design-C per-asset dual ridge? Q2: does a kernel (RFF) model on the 33 momentum3 bins beat the linear momentum ridge? Inputs: E206's frozen panel (crypto/v2.0-e205-ts-momentum3, x-0.5), E206 splits (train ..2023-11-27, val 2024, test 2025-01-01..2026-02-19), 35-day wall, E206 common training rows. Representations, no weights trained: RFF of the 33 bins, kernel {rbf, laplace} x bandwidth {1, 2} x median-heuristic pairwise distance (train rows only) x D {256, 1024, 4096}; ROCKET (random causal dilated convolutions, PPV+max over a trailing 256-row window) on 34 channels = 33 bins + the resolved-target series known at each date (label wall 35d), 2K = {256, 1024, 4096} features, pooled-standardised on fit rows. 5 seeds each = 75 draws. Heads: (C) E206 per-asset design-C dual ridge (concatenation over the >=60-row training vocabulary), (A) per-asset dual ridge on the asset's own features, (FE) pooled primal ridge with unpenalised asset fixed effects (within transform), alpha logspace(-4,8,49). 33 alphas on 2024 validation MSE for per-asset heads; fresh final fit. 225 fits; seeds averaged to 45 rows. Scored on E206's 40,652 common test rows with E206's scorer, against the momentum ridge, the per-asset historical mean and E206's recommended design-C TSFM rows; paired NW20 dpay. CPU only. OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/. Development-only.",
+ "runner":"experiments/e249_rff_momentum3.py","prefix":"e249_","scout_prefix":None,
+ "models":["rff_ridge","rocket_ridge"],"expected_arms":45,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 
