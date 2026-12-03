@@ -31,6 +31,13 @@ LABEL = {'lstm_asset_mse': 'LSTM per-asset / MSE', 'lstm_asset_corr': 'LSTM per-
          'lstm_panel_corr': 'LSTM panel / CORR', 'lstm_panel_payout': 'LSTM panel / PAYOUT',
          'ridge_pooled': 'Ridge pooled (ref)', 'ridge_asset': 'Ridge per-asset (ref)',
          'baseline': 'Per-asset hist. mean (ref)'}
+# Overridable by a study that reuses this report (E248 does).
+PERF_PDF, DIAG_PDF = 'E246_performance.pdf', 'E246_training_diagnostics.pdf'
+PERF_TITLE = 'E246 - Walk-forward LSTM: MSE / CORR / PAYOUT x per-asset / panel'
+DIAG_TITLE = 'E246 - training diagnostics'
+COVER_NETWORK = [
+    'Network: LSTM 60 hidden x 1 layer, sequence 84 (asset\'s last 84 covered rows), PyTorch-default init incl. head,',
+    '  sigmoid output, input dropout 0.1, Adam lr 1e-3, no weight decay, fp32. Same network, three objectives.']
 
 
 # ----------------------------------------------------------------------------- scoring
@@ -172,18 +179,17 @@ def perf():
         p = ROOT / 'fits' / u['name'] / 'DONE.json'
         if p.exists():
             dn = json.loads(p.read_text())
-            ep.append(dict(tag=f"lstm_{u['mode']}_{u['loss']}", fold=u['fold'], seed=u['seed'],
+            ep.append(dict(tag=u.get('tag', f"lstm_{u['mode']}_{u['loss']}"), fold=u['fold'], seed=u['seed'],
                            best_epoch=dn['selection']['best_epoch'], epochs_run=dn['selection']['epochs_run'],
                            minutes=dn['seconds'] / 60))
     ep = pd.DataFrame(ep)
 
-    pdf_path = ROOT / 'E246_performance.pdf'
+    pdf_path = ROOT / PERF_PDF
     with PdfPages(pdf_path) as pdf:
         folds = json.loads((ROOT / 'folds.json').read_text())
-        text_page(pdf, 'E246 - Walk-forward LSTM: MSE / CORR / PAYOUT x per-asset / panel', [
+        text_page(pdf, PERF_TITLE, [
             'Data: crypto/v2.0-e205-ts-momentum3 (33 own-history TS momentum bins), covered rows only.',
-            'Network: LSTM 60 hidden x 1 layer, sequence 84 (asset\'s last 84 covered rows), PyTorch-default init incl. head,',
-            '  sigmoid output, input dropout 0.1, Adam lr 1e-3, no weight decay, fp32. Same network, three objectives.',
+            *COVER_NETWORK,
             'per-asset = independent parameter block per asset (>=80 selection-train rows), trained jointly in 4-date batches;',
             '  panel = one shared block. Seeds 0,1,2; portfolios average the per-date ranks of the 3 seeds.',
             'Walk-forward refit every 6 months, labels dated <= refit - 35 days, validation = last 126 eligible dates,',
@@ -440,17 +446,17 @@ def diag():
     for f, g in rp.groupby('fold'):
         fr = keys.iloc[g['row'].to_numpy()].assign(prediction=g['prediction'].to_numpy())
         ridge[f] = float(per_period_corr(fr, 'prediction', 'target', 'date').mean())
-    pdf_path = ROOT / 'E246_training_diagnostics.pdf'
+    pdf_path = ROOT / DIAG_PDF
     summary_rows = []
     with PdfPages(pdf_path) as pdf:
-        text_page(pdf, 'E246 - training diagnostics', [
+        text_page(pdf, DIAG_TITLE, [
             'One page of walk-forward procedure plots per variant, then full panels for three folds (seed 0):',
             'the first fold, the median fold and the worst fold by final test CORR minus the pooled ridge.',
             '',
             'Selection phase: trained on selection-train, early-stopped on the validation objective (patience 15).',
             '  Every epoch: objective and MSE on train / val / test, numerai CORR (train every 5th epoch), MMC and',
             '  payout where the meta model covers the set, gradient norm on a fixed 4-date probe batch (total and',
-            '  per gate of W_ih / W_hh, biases, head), weight norms, test prediction dynamics.',
+            '  per parameter group: LSTM gates of W_ih / W_hh, biases, head; Transformer blocks), weight norms, test prediction dynamics.',
             'Refit phase: fresh init, train + val, exactly the selected epoch count; train / test curves.',
             'Test is the scored block: nothing is selected on it, so its curves are clean diagnostics.',
             'Optimiser: Adam lr 1e-3 constant, no weight decay, no clipping, so the penalty term is 0.',
