@@ -330,7 +330,7 @@ def score(wait):
     import matplotlib.pyplot as plt
     base = pd.read_parquet(E206/'momentum_baseline.parquet')
     common = R.common_rows()
-    streams, meta = {}, {}
+    streams, meta, preds_by = {}, {}, {}
     # References: E206 recommended design-C TSFM rows (stored scores, replayed to parity), momentum ridge,
     # per-asset historical mean of final-fit common labels.
     grid = {(c['model'], c['standardization'], c['design']): c['id'] for c in json.loads((E206/'grid.json').read_text())}
@@ -338,16 +338,20 @@ def score(wait):
     for model, norm in RECOMMENDED.items():
         cid = grid[(model, norm, 'C')]
         stored = pd.read_parquet(E206/'scores'/f'{cid}_common.parquet').set_index('date')
-        replay = R.daily_scores(pd.read_parquet(E206/'fits'/cid/'predictions.parquet'), base, common)
+        tsfm_pred = pd.read_parquet(E206/'fits'/cid/'predictions.parquet')
+        replay = R.daily_scores(tsfm_pred, base, common)
+        preds_by[f'tsfm_{model}'] = tsfm_pred.set_index('row').prediction
         parity = max(parity, float(np.abs(replay[['corr', 'mmc']].to_numpy()-stored[['corr', 'mmc']].to_numpy()).max()))
         streams[f'tsfm_{model}'] = replay; meta[f'tsfm_{model}'] = dict(group='E206 TSFM', head='C', label=f'{model} | {norm} | C (E206)')
     assert parity < 1e-12, parity
     streams['momentum_ridge'] = R.daily_scores(base[['row', 'prediction']], base, common)
+    preds_by['momentum_ridge'] = base.set_index('row').prediction
     meta['momentum_ridge'] = dict(group='reference', head='A', label='momentum ridge, 33 bins (E206)')
     P = Panel(); fitm = P.fit_rows('final')
     means = pd.Series(P.y[fitm]).groupby(P.assets[fitm]).mean()
     pm = base[['row', 'ucid']].assign(prediction=base.ucid.map(means).to_numpy(float))
     streams['asset_mean'] = R.daily_scores(pm, base, common)
+    preds_by['asset_mean'] = pm.set_index('row').prediction
     meta['asset_mean'] = dict(group='reference', head='-', label='per-asset historical mean')
     seed_rows = []
     for c in CONFIGS:
@@ -366,6 +370,7 @@ def score(wait):
             avg = pd.concat(preds, axis=1).mean(axis=1).rename('prediction').reset_index()
             name = f'{c}_{h}'
             streams[name] = R.daily_scores(avg, base, common)
+            preds_by[name] = avg.set_index('row').prediction
             meta[name] = dict(group='ROCKET' if c.startswith('rocket') else 'RFF', head=h, label=f'{c} | {h} (5-seed mean)')
     dates = None
     for s in streams.values():
@@ -431,6 +436,28 @@ def score(wait):
     axes[0].set_ylabel('payout'); axes[0].legend(fontsize=7)
     fig.suptitle('Payout vs width (grey lines = E206 recommended TSFM rows, design C)')
     fig.savefig(ROOT/'E249_payout_vs_width.png', dpi=160); plt.close(fig)
+    # Correlation heatmaps over every row, ordered references / TSFM / RFF / ROCKET, then head, then payout.
+    gorder = {'reference': 0, 'E206 TSFM': 1, 'RFF': 2, 'ROCKET': 3}; horder = {'-': 0, 'A': 1, 'C': 2, 'FE': 3}
+    order = sorted(table.index, key=lambda n: (gorder[table.loc[n, 'group']], horder[table.loc[n, 'head']], -table.loc[n, 'payout']))
+    test = base[base.row.isin(common) & base.date.isin(dates)][['row', 'date']].set_index('row')
+    ranks = pd.DataFrame({n: preds_by[n].reindex(test.index) for n in order}).groupby(test.date.to_numpy()).rank(pct=True)
+    assert not ranks.isna().any().any()
+    mats = {'E249_corr_payout.png': (daily[order].corr(), f'Daily payout correlation ({len(dates)} test dates)'),
+            'E249_corr_predictions.png': (ranks.corr(), f'Prediction correlation: within-date ranks pooled over {len(ranks):,} common test rows')}
+    for fname, (mat, title) in mats.items():
+        mat.to_csv(ROOT/fname.replace('.png', '.csv'))
+        fig, ax = plt.subplots(figsize=(17, 15), layout='constrained')
+        im = ax.imshow(mat.to_numpy(), cmap='RdBu_r', vmin=-1, vmax=1)
+        ax.set_xticks(range(len(order)), order, rotation=90, fontsize=6.5); ax.set_yticks(range(len(order)), order, fontsize=6.5)
+        cuts = np.flatnonzero(np.diff([gorder[table.loc[n, 'group']]*10+horder[table.loc[n, 'head']] for n in order]))+.5
+        for c in cuts:
+            ax.axhline(c, color='k', lw=.6); ax.axvline(c, color='k', lw=.6)
+        for i in range(len(order)):
+            for j in range(len(order)):
+                v = mat.iat[i, j]; ax.text(j, i, f'{v:.2f}'[1:] if 0 <= v < 1 else ('1' if v >= 1 else f'{v:.1f}'), ha='center', va='center',
+                                           fontsize=4, color='w' if abs(v) > .6 else 'k')
+        fig.colorbar(im, ax=ax, shrink=.6); ax.set_title(title+'; lines separate group x head blocks')
+        fig.savefig(ROOT/fname, dpi=170); plt.close(fig)
     # HTML -> PDF
     cols = ['label', 'group', 'head', 'corr', 'mmc', 'c.sharpe', 'dd(corr)', 'payout', 'p.sharpe', 'dd(pay)',
             'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn(d)', 'n', 'seed_payout_sd', 'alpha_boundary', 'dpay_vs_momentum', 't_vs_momentum']
@@ -472,6 +499,11 @@ def score(wait):
             + '<h2>Q1 - TSFM row minus random control, head C: dpay (NW20 t)</h2>'+piv.to_html()
             + '<h2>Cumulative payout</h2><img style="width:100%" src="E249_cumulative_payout.png">'
             '<h2>Payout vs width</h2><img style="width:100%" src="E249_payout_vs_width.png">'
+            '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
+            'Rows ordered references, E206 TSFM, RFF, ROCKET, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
+            '<h2>Correlation - predictions</h2><p>Each row\'s predictions ranked within date, then correlated over all common test rows '
+            '(close to the average within-date Spearman). Full test window. Matrices: E249_corr_payout.csv, E249_corr_predictions.csv.</p>'
+            '<img style="height:180mm" src="E249_corr_predictions.png">'
             '<p>Descriptive comparison on a test window already inspected by E206-E248; pretrained checkpoints may overlap it. '
             'Development-only, no live-parity claim. Per-seed scores: E249_seed_scores.csv.</p></body></html>')
     page = ROOT/'E249_rff_momentum3.html'; page.write_text(html)
