@@ -1,0 +1,493 @@
+"""E249: random-feature controls on momentum3 -- RFF and ROCKET through E206's heads.
+
+Q1: does a pretrained TSFM state H (E206) beat a random, untrained nonlinear projection of the same
+information, at comparable width, through the same design-C per-asset dual ridge?
+Q2: does a kernel model (RFF) on the 33 momentum3 bins beat the linear momentum ridge, with per-asset
+level controlled?
+
+Representations (no weights trained; W drawn once per seed):
+  rff_<kernel>_bw<m>_d<D>  z(x) = sqrt(2/D) cos(Wx + b) on x = bins - 0.5 (33 columns).
+                           rbf: W ~ N(0, 1/l^2); laplace: W ~ Cauchy(0, 1/l); l = m x median pairwise
+                           distance (L2 / L1) of 3,000 E206 common train rows (seed-independent).
+  rocket_d<D>              D/2 random causal dilated kernels over each asset's own row sequence, 34
+                           channels (33 bins - 0.5, and the resolved target known at the row's date:
+                           latest label dated <= date-35 days, - 0.5), NaN -> 0. Features = PPV and max
+                           of each kernel over the trailing 256 rows. Pooled-standardised on each
+                           phase's fit rows.
+
+Heads, each draw through all three (E206 splits, 35-day wall, E206 common rows as fit rows):
+  C   E206 per-asset design-C dual ridge (concatenation over the >=60-row training vocabulary).
+  A   the same per-asset dual ridge on the asset's own representation.
+  FE  one pooled primal ridge, unpenalised asset fixed effects (within transform), alpha 1e-4..1e8.
+
+    python3 experiments/e249_rff_momentum3.py fit --config rff_rbf_bw1_d1024     # 5 seeds x 3 heads
+    python3 experiments/e249_rff_momentum3.py score --wait
+"""
+import os
+import sys
+from pathlib import Path
+REPO = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(REPO), str(REPO/'experiments')]
+import argparse
+import json
+import subprocess
+import time
+import traceback
+import numpy as np
+import pandas as pd
+
+import e206_momentum3_tsfm as E
+from src.analysis import tsfm_momentum_study as N
+
+ROOT = REPO/'results/reports/crypto/e249_rff_momentum3'
+E206, E206_SCR = E.ROOT, E.SCR                      # read only
+TARGET = E.TARGET
+SEEDS = range(5)
+WIDTHS = [256, 1024, 4096]
+CONFIGS = ([f'rff_{k}_bw{m}_d{d}' for k in ['rbf', 'laplace'] for m in [1, 2] for d in WIDTHS]
+           + [f'rocket_d{d}' for d in WIDTHS])
+HEADS = ['C', 'A', 'FE']
+FE_ALPHAS = np.logspace(-4, 8, 49)
+CONTEXT = 256
+RECOMMENDED = {'chronos2': 'rolling', 't0': 'rolling', 'timestral': 'robust', 'tabpfnts': 'asset'}
+save, parquet = E.save, E.parquet
+
+
+def parse(config):
+    parts = config.split('_')
+    if parts[0] == 'rff':
+        return dict(kind='rff', kernel=parts[1], mult=float(parts[2][2:]), width=int(parts[3][1:]))
+    return dict(kind='rocket', width=int(parts[1][1:]))
+
+
+class Panel:
+    def __init__(self):
+        p = pd.read_parquet(E206/'panel.parquet')
+        assert (p.row.to_numpy() == np.arange(len(p))).all()
+        self.p = p
+        self.features = [c for c in p if c.startswith('feature_')]
+        assert len(self.features) == 33
+        self.y = p[TARGET].to_numpy(float)
+        self.covered = p.covered.to_numpy(bool)
+        self.common = np.load(E206_SCR/'common_rows.npy')
+        assert not (self.common & ~self.covered).any()
+        self.cov_idx = np.flatnonzero(self.covered)
+        self.pos = np.full(len(p), -1); self.pos[self.cov_idx] = np.arange(len(self.cov_idx))
+        self.assets = p.ucid.to_numpy(); self.steps = p.step.to_numpy()
+        self.n_steps = int(self.steps.max())+1
+
+    def fit_rows(self, phase):
+        col = 'train' if phase == 'selection' else 'final_fit'
+        return self.common & self.p[col].to_numpy() & np.isfinite(self.y)
+
+    def query_rows(self, phase):
+        return self.p['validation' if phase == 'selection' else 'test'].to_numpy() & self.covered
+
+    def vocabulary(self):
+        """E206 build_design: assets with >= 60 common train rows (train, in both phases)."""
+        train = self.common & self.p.train.to_numpy() & np.isfinite(self.y)
+        counts = pd.Series(self.assets[train]).value_counts()
+        return np.sort(counts.index[counts >= 60].to_numpy())
+
+
+# ----------------------------------------------------------------------------- representations
+
+def bandwidth(P, kernel):
+    rows = np.flatnonzero(P.common & P.p.train.to_numpy())
+    rows = np.sort(np.random.default_rng(0).choice(rows, 3000, replace=False))
+    x = P.p.loc[rows, P.features].to_numpy(float)-.5
+    d = (np.abs(x[:, None, :]-x[None, :, :]).sum(-1) if kernel == 'laplace'
+         else np.sqrt(((x[:, None, :]-x[None, :, :])**2).sum(-1)))
+    iu = np.triu_indices(len(x), 1)
+    return float(np.median(d[iu]))
+
+
+def rff(P, cfg, seed):
+    x = P.p.loc[P.cov_idx, P.features].to_numpy(float)-.5
+    med = bandwidth(P, cfg['kernel']); scale = cfg['mult']*med
+    rng = np.random.default_rng(1000+seed); D = cfg['width']
+    w = (rng.standard_normal((33, D)) if cfg['kernel'] == 'rbf' else rng.standard_cauchy((33, D)))/scale
+    b = rng.uniform(0, 2*np.pi, D)
+    z = np.empty((len(x), D), np.float32)
+    for i in range(0, len(x), 20000):
+        z[i:i+20000] = np.sqrt(2/D)*np.cos(x[i:i+20000]@w+b)
+    return z, dict(median_distance=med, lengthscale=scale, distance='L1' if cfg['kernel'] == 'laplace' else 'L2')
+
+
+def rocket_kernels(K, channels, seed):
+    """Dense (CONTEXT, channels, K) causal weights: tap j of a kernel sits at offset j*dilation."""
+    rng = np.random.default_rng(2000+seed)
+    w = np.zeros((CONTEXT, channels, K), np.float32); bias = rng.uniform(-1, 1, K).astype(np.float32)
+    spec = []
+    for k in range(K):
+        L = int(rng.choice([7, 9, 11]))
+        nch = int(min(channels, max(1, np.floor(2**rng.uniform(0, np.log2(channels+1))))))
+        ch = rng.choice(channels, nch, replace=False)
+        dil = int(np.floor(2**rng.uniform(0, np.log2((CONTEXT-1)/(L-1)))))
+        weights = rng.standard_normal((L, nch)); weights -= weights.mean()
+        for j in range(L):
+            w[j*dil, ch, k] = weights[j]
+        spec.append((L, nch, dil))
+    return w, bias, spec
+
+
+def trailing_max(a, window):
+    """max over rows [t-window+1, t] (fewer at the start); window a power of two."""
+    m = a.copy(); s = 1
+    while s < window:
+        shifted = np.full_like(m, -np.inf); shifted[s:] = m[:-s]
+        m = np.maximum(m, shifted); s *= 2
+    return m
+
+
+def rocket(P, cfg, seed):
+    K = cfg['width']//2
+    p = P.p
+    # Resolved-target channel: latest label dated <= date-35 days within the asset (causal at the row).
+    known = np.full(len(p), np.nan)
+    for a, g in p[['date', TARGET]].groupby(P.assets, sort=False):
+        g = g.sort_values('date'); lab = g.dropna(subset=[TARGET])
+        if not len(lab):
+            continue
+        cut = g.date.to_numpy()-np.timedelta64(N.WALL, 'D')
+        j = np.searchsorted(lab.date.to_numpy(), cut, side='right')-1
+        known[g.index.to_numpy()] = np.where(j >= 0, lab[TARGET].to_numpy()[np.maximum(j, 0)], np.nan)
+    chans = np.column_stack([p[P.features].to_numpy(float)-.5, known-.5])
+    chans = np.nan_to_num(chans, nan=0.).astype(np.float32)
+    w, bias, spec = rocket_kernels(K, chans.shape[1], seed)
+    wflat = w.reshape(CONTEXT*chans.shape[1], K)
+    z = np.zeros((len(P.cov_idx), 2*K), np.float32)
+    for a, g in p.groupby(P.assets, sort=False):
+        idx = g.sort_values('date').index.to_numpy()
+        cov = P.covered[idx]
+        if not cov.any():
+            continue
+        x = np.vstack([np.zeros((CONTEXT-1, chans.shape[1]), np.float32), chans[idx]])
+        win = np.lib.stride_tricks.sliding_window_view(x, CONTEXT, axis=0)      # (T, C, CONTEXT)
+        u = np.ascontiguousarray(win[:, :, ::-1].transpose(0, 2, 1)).reshape(len(idx), -1)  # offset-major
+        conv = u@wflat+bias                                                       # (T, K)
+        count = np.minimum(np.arange(1, len(idx)+1), CONTEXT)[:, None]
+        pos = np.cumsum(conv > 0, axis=0, dtype=np.float64)
+        pos[CONTEXT:] -= pos[:-CONTEXT].copy()
+        ppv = pos/count
+        mx = trailing_max(conv, CONTEXT)
+        z[P.pos[idx[cov]]] = np.hstack([ppv[cov], mx[cov]]).astype(np.float32)
+    return z, dict(kernels=K, channels=int(chans.shape[1]), context=CONTEXT,
+                   lengths=np.bincount([s[0] for s in spec]).tolist(), max_dilation=int(max(s[2] for s in spec)))
+
+
+def standardise(z, P, phase):
+    fit = P.pos[P.fit_rows(phase)]
+    m = z[fit].mean(0, dtype=np.float64); s = z[fit].std(0, dtype=np.float64)
+    const = s < N.FLOOR
+    out = ((z-m.astype(np.float32))/np.where(const, 1., s).astype(np.float32)).astype(np.float32)
+    out[:, const] = 0
+    return out, int(const.sum())
+
+
+# ----------------------------------------------------------------------------- heads
+
+def per_asset(z, P, phase, head, selected=None):
+    """E206 solve_assets with valid = covered rows; C uses E206's concat kernel construction."""
+    fit, query = P.fit_rows(phase), P.query_rows(phase)
+    if head == 'C':
+        kernel = np.zeros((P.n_steps, P.n_steps))
+        for a in P.vocabulary():
+            idx = np.flatnonzero(P.covered & (P.assets == a))
+            x = np.asarray(z[P.pos[idx]], np.float64)
+            kernel[np.ix_(P.steps[idx], P.steps[idx])] += x@x.T
+    result = np.full(len(P.p), np.nan); chosen = {}
+    for asset, g in P.p.groupby('ucid', sort=True):
+        gi = g.index.to_numpy()
+        fi, vi = gi[fit[gi]], gi[query[gi]]
+        if len(fi) < 60 or not len(vi) or (phase == 'selection' and np.isfinite(P.y[vi]).sum() < 20):
+            continue
+        if phase == 'final' and str(asset) not in selected:
+            continue
+        if head == 'C':
+            ft, qt = P.steps[fi], P.steps[vi]
+            ktt, kqt = kernel[np.ix_(ft, ft)], kernel[np.ix_(qt, ft)]
+        else:
+            tr = np.asarray(z[P.pos[fi]], np.float64); te = np.asarray(z[P.pos[vi]], np.float64)
+            ktt, kqt = tr@tr.T, te@tr.T
+        alphas = N.ALPHAS if phase == 'selection' else [selected[str(asset)]['alpha']]
+        pred, _ = N.dual_ridge(ktt, kqt, P.y[fi], alphas)
+        if phase == 'selection':
+            t = P.y[vi]; good = np.isfinite(t)
+            loss = ((pred[good]-t[good, None])**2).mean(0); j = int(np.argmin(loss))
+            chosen[str(asset)] = dict(alpha=float(alphas[j]), mse=float(loss[j]), n_train=len(fi),
+                                      boundary=bool(j in (0, len(alphas)-1)))
+        else:
+            j = 0
+        result[vi] = pred[:, j]
+    return result, chosen
+
+
+def pooled_fe(z, P, phase, alpha=None):
+    """Pooled ridge on within-asset demeaned rows; asset effect = asset's fit-row label mean (unpenalised)."""
+    fit, query = P.fit_rows(phase), P.query_rows(phase)
+    D = z.shape[1]; G = np.zeros((D, D)); r = np.zeros(D); effects = {}
+    for asset, g in P.p.groupby('ucid', sort=True):
+        fi = g.index.to_numpy()[fit[g.index.to_numpy()]]
+        if len(fi) < 60:
+            continue
+        x = np.asarray(z[P.pos[fi]], np.float64); m = x.mean(0); yb = P.y[fi].mean()
+        x -= m; G += x.T@x; r += x.T@(P.y[fi]-yb); effects[asset] = (m, yb)
+    s, v = np.linalg.eigh(G); proj = v.T@r
+    alphas = FE_ALPHAS if alpha is None else np.array([alpha])
+    coefs = v@(proj[:, None]/(np.maximum(s, 0)[:, None]+alphas[None, :]))
+    result = np.full((len(P.p), len(alphas)), np.nan)
+    for asset, g in P.p.groupby('ucid', sort=True):
+        if asset not in effects:
+            continue
+        vi = g.index.to_numpy()[query[g.index.to_numpy()]]
+        if not len(vi):
+            continue
+        m, yb = effects[asset]
+        result[vi] = (np.asarray(z[P.pos[vi]], np.float64)-m)@coefs+yb
+    if alpha is not None:
+        return result[:, 0], dict(alpha=float(alpha))
+    q = np.flatnonzero(query & np.isfinite(P.y) & np.isfinite(result[:, 0]))
+    loss = ((result[q]-P.y[q, None])**2).mean(0); j = int(np.argmin(loss))
+    return result[:, j], dict(alpha=float(alphas[j]), mse=float(loss[j]), boundary=bool(j in (0, len(alphas)-1)),
+                              n_fit_assets=len(effects))
+
+
+def fit(config):
+    cfg = parse(config); P = Panel()
+    for seed in SEEDS:
+        todo = [h for h in HEADS if not (ROOT/'fits'/f'{config}_{h}_s{seed}'/'COMPLETE.json').exists()]
+        if not todo:
+            continue
+        started = time.time()
+        raw, info = (rff if cfg['kind'] == 'rff' else rocket)(P, cfg, seed)
+        print(config, seed, 'representation', raw.shape, f'{time.time()-started:.0f}s', flush=True)
+        for head in todo:
+            dest = ROOT/'fits'/f'{config}_{head}_s{seed}'
+            t0 = time.time()
+            try:
+                record = dict(config=config, head=head, seed=seed, representation=info, **cfg)
+                for phase in ['selection', 'final']:
+                    z = raw
+                    if cfg['kind'] == 'rocket':
+                        z, record[f'constant_columns_{phase}'] = standardise(raw, P, phase)
+                    if head == 'FE':
+                        if phase == 'selection':
+                            _, sel = pooled_fe(z, P, phase); record['selection'] = sel
+                        else:
+                            pred, _ = pooled_fe(z, P, phase, sel['alpha'])
+                    else:
+                        if phase == 'selection':
+                            _, sel = per_asset(z, P, phase, head)
+                            if not sel:
+                                raise RuntimeError('no eligible validation assets')
+                            record['selection'] = dict(assets=len(sel), mean_asset_mse=float(np.mean([v['mse'] for v in sel.values()])),
+                                                       boundary_share=float(np.mean([v['boundary'] for v in sel.values()])),
+                                                       alphas=pd.Series([v['alpha'] for v in sel.values()]).value_counts().sort_index().to_dict())
+                        else:
+                            pred, _ = per_asset(z, P, phase, head, sel)
+                    del z
+                out = P.p.loc[P.p.test, ['row', 'symbol', 'ucid', 'date', TARGET, 'meta_model']].copy()
+                out['prediction'] = pred[P.p.test.to_numpy()]
+                parquet(dest/'predictions.parquet', out)
+                record.update(predictions=int(np.isfinite(out.prediction).sum()), seconds=time.time()-t0, time=time.time())
+                save(dest/'COMPLETE.json', json.loads(json.dumps(record, default=str)))
+                print('FIT COMPLETE', dest.name, f"{record['seconds']:.0f}s", flush=True)
+            except Exception as error:
+                save(dest/'FAILED.json', dict(error=str(error), traceback=traceback.format_exc(), time=time.time()))
+                raise
+        del raw
+
+
+# ----------------------------------------------------------------------------- scoring
+
+def summary(s):
+    from src.analysis.btc_regimes import bear_summary
+    pay = s['payout']; corr = s['corr']
+    cc = np.r_[0., corr.cumsum()]; cp = np.r_[0., pay.cumsum()]
+    ddp = float((np.maximum.accumulate(cp)-cp).max())
+    return dict(corr=corr.mean(), mmc=s.mmc.mean(), **{'c.sharpe': corr.mean()/corr.std(ddof=0),
+                'dd(corr)': float((np.maximum.accumulate(cc)-cc).max()), 'payout': pay.mean(),
+                'p.sharpe': pay.mean()/pay.std(ddof=0), 'dd(pay)': ddp, 'calmar': pay.mean()/ddp if ddp > 0 else np.nan,
+                'burn(d)': int((pay < 0).sum())}, n=len(s))
+
+
+def score(wait):
+    jobs = [f'{c}_{h}_s{s}' for c in CONFIGS for h in HEADS for s in SEEDS]
+    while wait:
+        done = [(ROOT/'fits'/j/'COMPLETE.json').exists() for j in jobs]
+        failed = [j for j in jobs if (ROOT/'fits'/j/'FAILED.json').exists() and not (ROOT/'fits'/j/'COMPLETE.json').exists()]
+        if all(done):
+            break
+        if failed and all(d or j in failed for d, j in zip(done, jobs)):
+            raise RuntimeError('Fits failed: '+', '.join(failed))
+        time.sleep(300)
+    import e245_dim_norm as R                            # E206 scorer replay, line for line
+    from src.analysis.cross_target import newey_west
+    from src.analysis.btc_regimes import bear_periods, bear_summary, describe, shade_bears
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    base = pd.read_parquet(E206/'momentum_baseline.parquet')
+    common = R.common_rows()
+    streams, meta = {}, {}
+    # References: E206 recommended design-C TSFM rows (stored scores, replayed to parity), momentum ridge,
+    # per-asset historical mean of final-fit common labels.
+    grid = {(c['model'], c['standardization'], c['design']): c['id'] for c in json.loads((E206/'grid.json').read_text())}
+    parity = 0.
+    for model, norm in RECOMMENDED.items():
+        cid = grid[(model, norm, 'C')]
+        stored = pd.read_parquet(E206/'scores'/f'{cid}_common.parquet').set_index('date')
+        replay = R.daily_scores(pd.read_parquet(E206/'fits'/cid/'predictions.parquet'), base, common)
+        parity = max(parity, float(np.abs(replay[['corr', 'mmc']].to_numpy()-stored[['corr', 'mmc']].to_numpy()).max()))
+        streams[f'tsfm_{model}'] = replay; meta[f'tsfm_{model}'] = dict(group='E206 TSFM', head='C', label=f'{model} | {norm} | C (E206)')
+    assert parity < 1e-12, parity
+    streams['momentum_ridge'] = R.daily_scores(base[['row', 'prediction']], base, common)
+    meta['momentum_ridge'] = dict(group='reference', head='A', label='momentum ridge, 33 bins (E206)')
+    P = Panel(); fitm = P.fit_rows('final')
+    means = pd.Series(P.y[fitm]).groupby(P.assets[fitm]).mean()
+    pm = base[['row', 'ucid']].assign(prediction=base.ucid.map(means).to_numpy(float))
+    streams['asset_mean'] = R.daily_scores(pm, base, common)
+    meta['asset_mean'] = dict(group='reference', head='-', label='per-asset historical mean')
+    seed_rows = []
+    for c in CONFIGS:
+        for h in HEADS:
+            preds = []
+            for s in SEEDS:
+                f = pd.read_parquet(ROOT/'fits'/f'{c}_{h}_s{s}'/'predictions.parquet')
+                missing = len(common-set(f.loc[np.isfinite(f.prediction), 'row']))
+                if missing:
+                    raise RuntimeError(f'{c}_{h}_s{s} misses {missing} common rows; refusing a smaller sample')
+                ds = R.daily_scores(f, base, common); ds['payout'] = .1*ds['corr']+ds.mmc
+                sel = json.loads((ROOT/'fits'/f'{c}_{h}_s{s}'/'COMPLETE.json').read_text())['selection']
+                seed_rows.append(dict(config=c, head=h, seed=s, **summary(ds),
+                                      boundary=float(sel['boundary_share'] if 'boundary_share' in sel else sel['boundary'])))
+                preds.append(f.set_index('row').prediction)
+            avg = pd.concat(preds, axis=1).mean(axis=1).rename('prediction').reset_index()
+            name = f'{c}_{h}'
+            streams[name] = R.daily_scores(avg, base, common)
+            meta[name] = dict(group='ROCKET' if c.startswith('rocket') else 'RFF', head=h, label=f'{c} | {h} (5-seed mean)')
+    dates = None
+    for s in streams.values():
+        dates = s.index if dates is None else dates.intersection(s.index)
+    dates = dates.sort_values()
+    ref_n = streams['momentum_ridge'].loc[dates, 'n'].to_numpy()
+    bears = bear_periods(); pay = {}; rows = []
+    for name, s in streams.items():
+        s = s.loc[dates].copy(); np.testing.assert_array_equal(s.n.to_numpy(), ref_n)
+        s['payout'] = .1*s['corr']+s.mmc; pay[name] = s.payout
+        rows.append(dict(tag=name, **meta[name], **summary(s), **bear_summary(s, bears)))
+    table = pd.DataFrame(rows).set_index('tag')
+    seeds = pd.DataFrame(seed_rows)
+    sd = seeds.groupby(['config', 'head']).agg(std=('payout', 'std'), lo=('payout', 'min'), hi=('payout', 'max'), boundary=('boundary', 'mean'))
+    for (c, h), r in sd.iterrows():
+        table.loc[f'{c}_{h}', ['seed_payout_sd', 'seed_payout_min', 'seed_payout_max', 'alpha_boundary']] = [r['std'], r['lo'], r['hi'], r['boundary']]
+    # E206 TSFM rows: share of per-asset alphas at either end of the same 33-value grid.
+    for model, norm in RECOMMENDED.items():
+        sel = json.loads((E206/'fits'/grid[(model, norm, 'C')]/'validation_selection.json').read_text())['assets']
+        a = np.array([r['alpha'] for r in sel])
+        table.loc[f'tsfm_{model}', 'alpha_boundary'] = float(np.mean((a <= N.ALPHAS[0]) | (a >= N.ALPHAS[-1])))
+    for name in table.index:                              # Q2 + general: every row vs the momentum ridge
+        if name != 'momentum_ridge':
+            m, t = newey_west((pay[name]-pay['momentum_ridge']).to_numpy(), lag=20)
+            table.loc[name, ['dpay_vs_momentum', 't_vs_momentum']] = [m, t]
+    q1 = []                                               # Q1: each TSFM row minus each random control, head C
+    for model in RECOMMENDED:
+        for c in CONFIGS:
+            m, t = newey_west((pay[f'tsfm_{model}']-pay[f'{c}_C']).to_numpy(), lag=20)
+            q1.append(dict(tsfm=model, control=c, dpay=m, t=t))
+    q1 = pd.DataFrame(q1)
+    table = table.sort_values('payout', ascending=False, kind='stable')
+    ROOT.mkdir(parents=True, exist_ok=True)
+    table.to_csv(ROOT/'E249_table.csv'); seeds.to_csv(ROOT/'E249_seed_scores.csv', index=False)
+    q1.to_csv(ROOT/'E249_q1_tsfm_minus_random.csv', index=False)
+    daily = pd.DataFrame(pay).loc[:, table.index]; daily.to_csv(ROOT/'E249_daily_payout.csv', index_label='date')
+    # Figures: cumulative payout, references + best row of each group x head.
+    pick = list(table[table.group.isin(['reference', 'E206 TSFM'])].index)
+    for (g, h), sub in table[table.group.isin(['RFF', 'ROCKET'])].groupby(['group', 'head']):
+        pick.append(sub.index[0])
+    fig, ax = plt.subplots(figsize=(15, 9), layout='constrained')
+    palette = plt.get_cmap('tab20')(np.linspace(0, 1, len(pick)))
+    for color, name in zip(palette, pick):
+        rnd = meta[name]['group'] in ['RFF', 'ROCKET']
+        ax.plot(daily.index, daily[name].cumsum(), color=color, lw=2.4 if rnd else 1.2, ls='-' if rnd else '--',
+                label=meta[name]['label'])
+    shade_bears(ax, bears, daily.index.min(), daily.index.max())
+    ax.set(title='E249 cumulative payout: best random-feature row per group x head (solid) vs references (dashed); shaded = BTC-USD bear markets',
+           xlabel='Date', ylabel='Cumulative payout (0.1 CORR + proxy MMC)')
+    ax.grid(alpha=.2); ax.legend(loc='upper center', bbox_to_anchor=(.5, -.08), ncol=3, fontsize=8)
+    fig.savefig(ROOT/'E249_cumulative_payout.png', dpi=160); plt.close(fig)
+    # Payout by width, per head and representation family (5-seed mean).
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5), layout='constrained', sharey=True)
+    for ax, h in zip(axes, HEADS):
+        for c0 in sorted({c.rsplit('_d', 1)[0] for c in CONFIGS}):
+            ys = [table.loc[f'{c0}_d{d}_{h}', 'payout'] for d in WIDTHS]
+            ax.plot(WIDTHS, ys, marker='o', label=c0)
+        for ref, ls in [('momentum_ridge', '--'), ('asset_mean', ':')]:
+            ax.axhline(table.loc[ref, 'payout'], color='k', ls=ls, lw=1, label=meta[ref]['label'])
+        for model in RECOMMENDED:
+            ax.axhline(table.loc[f'tsfm_{model}', 'payout'], color='grey', lw=.8, alpha=.7)
+        ax.set_xscale('log', base=2); ax.set_title(f'head {h}'); ax.set_xlabel('representation width D'); ax.grid(alpha=.2)
+    axes[0].set_ylabel('payout'); axes[0].legend(fontsize=7)
+    fig.suptitle('Payout vs width (grey lines = E206 recommended TSFM rows, design C)')
+    fig.savefig(ROOT/'E249_payout_vs_width.png', dpi=160); plt.close(fig)
+    # HTML -> PDF
+    cols = ['label', 'group', 'head', 'corr', 'mmc', 'c.sharpe', 'dd(corr)', 'payout', 'p.sharpe', 'dd(pay)',
+            'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn(d)', 'n', 'seed_payout_sd', 'alpha_boundary', 'dpay_vs_momentum', 't_vs_momentum']
+    names = {'alpha_boundary': 'alpha@edge', 'bear_payout_sharpe': 'bear p.sharpe', 'bear_payout_maxdd': 'bear dd(pay)', 'seed_payout_sd': 'seed sd(pay)',
+             'dpay_vs_momentum': 'dpay vs mom', 't_vs_momentum': 't'}
+    fmt = lambda x: f'{x:.4f}' if isinstance(x, float) else x
+    def html_table(frame):
+        return frame[cols].rename(columns=names).to_html(index=False, na_rep='', float_format=lambda x: f'{x:.4f}')
+    piv = q1.assign(cell=[f'{d:+.4f} ({t:+.2f})' for d, t in zip(q1.dpay, q1.t)]).pivot(index='control', columns='tsfm', values='cell').loc[CONFIGS]
+    nb = int(table.bear_n.iloc[0])
+    best = {h: table[(table.head == h) & table.group.isin(['RFF', 'ROCKET'])].iloc[0] for h in HEADS}
+    html = ('<html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:12mm}body{font-family:sans-serif;margin:16px;font-size:12px}'
+            'table{border-collapse:collapse;font-size:9.5px}td,th{border:1px solid #ccc;padding:2px 5px}</style></head><body>'
+            '<h1>E249 - random-feature controls on momentum3: RFF and ROCKET through E206\'s heads</h1>'
+            '<p><b>Questions.</b> Q1: does a pretrained TSFM state (E206) beat a random, untrained nonlinear projection of the same '
+            'information at comparable width, through the same design-C per-asset dual ridge? Q2: does a kernel model on the 33 '
+            'momentum3 bins beat the linear momentum ridge, with per-asset level controlled?</p>'
+            '<p><b>Representations</b> (no weights trained). RFF: sqrt(2/D) cos(Wx+b) on the 33 bins minus 0.5; rbf (Gaussian W) or laplace '
+            '(Cauchy W), lengthscale = 1x or 2x the median pairwise distance of training rows; D = 256, 1024, 4096. ROCKET: D/2 random causal '
+            'dilated convolutions over each asset\'s own rows, 34 channels (33 bins and the label resolved by each date, 35-day wall), PPV and '
+            'max over the trailing 256 rows, so it sees the same information as the TSFMs. 5 seeds per configuration; rows are 5-seed mean predictions. '
+            '<b>Heads.</b> C: E206 per-asset dual ridge on the design-C concatenation over the training-asset vocabulary. A: per-asset dual ridge '
+            'on the asset\'s own representation. FE: one pooled ridge with unpenalised asset fixed effects. Alpha on 2024 validation MSE, fresh final fit, '
+            f'E206 splits, 35-day wall, E206 common training rows.</p><p><b>Sample.</b> E206\'s common test universe: {len(common):,} rows, '
+            f'{len(dates)} dates (2025-01-01..2026-02-19); E206 rows replayed through this scorer to max |diff| {parity:.1e}. '
+            'payout = 0.1 CORR + historical-meta proxy MMC per date; p.sharpe = mean/sd (ddof 0); dd = max fall of the cumulative series; '
+            'calmar = mean payout / dd(pay); burn(d) = dates with negative payout (20-day targets overlap, so it counts time under water). '
+            f'bear columns use the {nb} test dates inside BTC-USD falls of >= 20%: {describe(bears, dates.min(), dates.max())}. '
+            'dpay / t: paired Newey-West (lag 20) daily-payout delta vs the momentum ridge. seed sd(pay): sd of the 5 single-seed payouts. alpha@edge: share of per-asset alphas at an end of E206\'s 33-value grid '
+            '(1e-4..1e4; FE: whether the pooled alpha hit 1e-4 or 1e8, i.e. 1 = fully shrunk to asset means). The grid is kept identical to E206 so head C is matched; '
+            'E206\'s own TSFM rows hit it for 70-80% of assets.</p>'
+            '<h2>Headline</h2><ul>'
+            + ''.join(f'<li>Head {h}: best random row {b.label}, payout {b.payout:.4f} (momentum ridge {table.loc["momentum_ridge", "payout"]:.4f}, '
+                      f'dpay {b.dpay_vs_momentum:+.4f}, t {b.t_vs_momentum:+.2f}).</li>' for h, b in best.items())
+            + ''.join(f'<li>{m} ({RECOMMENDED[m]}, C): payout {table.loc[f"tsfm_{m}", "payout"]:.4f}; beats '
+                      f'{int(((q1.tsfm == m) & (q1.t >= 2)).sum())} and loses to {int(((q1.tsfm == m) & (q1.t <= -2)).sum())} of the 15 random '
+                      'head-C controls at |t| >= 2.</li>' for m in RECOMMENDED)
+            + '</ul><h2>All rows, by payout</h2>'+html_table(table)
+            + '<h2>Q1 - TSFM row minus random control, head C: dpay (NW20 t)</h2>'+piv.to_html()
+            + '<h2>Cumulative payout</h2><img style="width:100%" src="E249_cumulative_payout.png">'
+            '<h2>Payout vs width</h2><img style="width:100%" src="E249_payout_vs_width.png">'
+            '<p>Descriptive comparison on a test window already inspected by E206-E248; pretrained checkpoints may overlap it. '
+            'Development-only, no live-parity claim. Per-seed scores: E249_seed_scores.csv.</p></body></html>')
+    page = ROOT/'E249_rff_momentum3.html'; page.write_text(html)
+    subprocess.run(['ssh', '-o', 'BatchMode=yes', 'lovelace', '/home/danielco/miniconda3/bin/python3',
+                    str(REPO/'src/analysis/html_pdf.py'), str(page)], check=True, timeout=900)
+    save(ROOT/'COMPLETE.json', dict(rows=len(table), dates=len(dates), common_rows=len(common), parity=parity,
+                                    report=str(page.with_suffix('.pdf')), time=time.time()))
+    show = ['group', 'head', 'corr', 'mmc', 'payout', 'p.sharpe', 'dd(pay)', 'calmar', 'burn(d)', 'n', 'dpay_vs_momentum', 't_vs_momentum']
+    print(table[show].to_string(float_format=lambda x: f'{x:.4f}'))
+    print(piv.to_string())
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('command', choices=['fit', 'score'])
+    ap.add_argument('--config', choices=CONFIGS)
+    ap.add_argument('--wait', action='store_true')
+    a = ap.parse_args()
+    fit(a.config) if a.command == 'fit' else score(a.wait)

@@ -1,0 +1,17 @@
+# E249: RFF / ROCKET random-feature controls on momentum3 through E206 heads (5 seeds x 3 heads per job)
+cores=2 ram=8 name=e249_rff_rbf_bw1_d256 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_rbf_bw1_d256
+cores=2 ram=12 name=e249_rff_rbf_bw1_d1024 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_rbf_bw1_d1024
+cores=2 ram=20 name=e249_rff_rbf_bw1_d4096 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_rbf_bw1_d4096
+cores=2 ram=8 name=e249_rff_rbf_bw2_d256 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_rbf_bw2_d256
+cores=2 ram=12 name=e249_rff_rbf_bw2_d1024 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_rbf_bw2_d1024
+cores=2 ram=20 name=e249_rff_rbf_bw2_d4096 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_rbf_bw2_d4096
+cores=2 ram=8 name=e249_rff_laplace_bw1_d256 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_laplace_bw1_d256
+cores=2 ram=12 name=e249_rff_laplace_bw1_d1024 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_laplace_bw1_d1024
+cores=2 ram=20 name=e249_rff_laplace_bw1_d4096 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_laplace_bw1_d4096
+cores=2 ram=8 name=e249_rff_laplace_bw2_d256 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_laplace_bw2_d256
+cores=2 ram=12 name=e249_rff_laplace_bw2_d1024 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_laplace_bw2_d1024
+cores=2 ram=20 name=e249_rff_laplace_bw2_d4096 -- python3 -u experiments/e249_rff_momentum3.py fit --config rff_laplace_bw2_d4096
+cores=2 ram=8 name=e249_rocket_d256 -- python3 -u experiments/e249_rff_momentum3.py fit --config rocket_d256
+cores=2 ram=12 name=e249_rocket_d1024 -- python3 -u experiments/e249_rff_momentum3.py fit --config rocket_d1024
+cores=2 ram=20 name=e249_rocket_d4096 -- python3 -u experiments/e249_rff_momentum3.py fit --config rocket_d4096
+cores=1 ram=8 name=e249_score -- python3 -u experiments/e249_rff_momentum3.py score --wait
