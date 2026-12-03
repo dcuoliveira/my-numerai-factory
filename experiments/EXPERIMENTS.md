@@ -2993,6 +2993,24 @@ Scoring. The same common covered keys as E246, against E246's `lstm_asset_payout
 
 Launch: `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e248_transformer_walkforward.jobs`. That starts three GPU workers, one card per host, on E246's lock-file queue. Root: `results/reports/crypto/e248_transformer_walkforward/`; the prepared arrays, refs and E246 LSTM units in it are symlinks into the E246 root. Logs: `logs/cluster/e248_*.out`. This is development-only, like E246.
 
+**Findings (2026-12-03, 12/12 units, no failures).** Common covered sample, the same 429 test dates as E246, three-seed rank average:
+
+| model | CORR | MMC | payout | p.sharpe | dd(pay) | bear p.sharpe | bear dd(pay) | burn(d) | t vs baseline |
+|---|---|---|---|---|---|---|---|---|---|
+| per-asset hist. mean (ref) | 0.1171 | 0.0545 | 0.0662 | 0.650 | 3.38 | 0.606 | 1.41 | 104 | -- |
+| ridge per-asset (ref) | 0.1128 | 0.0518 | 0.0631 | 0.574 | 4.25 | 0.609 | 1.12 | 98 | -0.33 |
+| LSTM per-asset / PAYOUT (E246) | 0.0954 | 0.0460 | 0.0556 | 0.605 | 2.50 | 0.593 | 1.79 | 113 | -0.83 |
+| Transformer per-asset / PAYOUT | 0.0945 | 0.0448 | 0.0543 | 0.574 | 3.47 | 0.464 | 1.60 | 105 | -1.06 |
+| ridge pooled (ref) | 0.0498 | 0.0032 | 0.0082 | 0.075 | 6.83 | 0.043 | 2.49 | 205 | -2.21 |
+
+- **The Transformer ties the LSTM.** Paired against it, payout is -0.0013 (NW20 t -0.12) and CORR is -0.0009 (t -0.07). Like every network here, it stays below the per-asset historical mean.
+- **The two are different models.** Daily payout correlation is 0.70, and the mean within-date rank correlation of their predictions is 0.64. A 50/50 rank blend pays 0.0576 (t +0.36 against the LSTM): a step towards the baseline, not past it.
+- **Risk differs in bear markets.** The Transformer has the weaker bear p.sharpe (0.46 against 0.59), a shallower bear drawdown (1.60 against 1.79), and a deeper full-window drawdown (3.47 against 2.50).
+- **Training behaves like the per-asset LSTM's: it overfits almost at once.** Selected epochs are 1-2 on folds 0, 2 and 3, and 9-17 on fold 1. Train CORR reaches about 0.8 while validation stays flat. Gradients per block (in_proj, W_q/k/v, attn_out, ffn, layernorm, head) are healthy and no block dies. Fit beyond the mean is far below 0 because the PAYOUT loss ignores the prediction level, as for the LSTM.
+- About 16 s per epoch, faster than the LSTM; the whole run took about 35 minutes on three GPUs.
+
+Reports: `results/reports/crypto/e248_transformer_walkforward/E248_performance.pdf` and `E248_training_diagnostics.pdf`.
+
 ### E249: Random-feature controls on momentum3 -- RFF and ROCKET through E206's heads (registered 2026-12-03)
 
 User: "ok then create and run this suggested study" -- the RFF design proposed in chat. Random Fourier features of the 33 momentum3 bins and ROCKET random convolutions over each asset's history, at D in {256, 1024, 4096}, two kernels, two bandwidth multiples, five seeds, per-asset and pooled fixed-effect ridge, against the momentum ridge, the per-asset mean and E206's TSFM rows, with paired NW20 deltas.
