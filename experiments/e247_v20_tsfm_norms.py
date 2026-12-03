@@ -26,6 +26,8 @@ for k in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR
     os.environ.setdefault(k, '1')
 import argparse
 import json
+import signal
+import socket
 import subprocess
 import time
 import traceback
@@ -160,11 +162,27 @@ def extract(models, device='cuda:0'):
     print('WORKER_DONE', models, flush=True)
 
 
+def claim(dest):
+    """One writer per configuration: O_EXCL claim file; a claim is released when the fit ends."""
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(dest/'CLAIM.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    except FileExistsError:
+        return False
+    os.write(fd, json.dumps(dict(host=socket.gethostname(), pid=os.getpid(), time=time.time())).encode()); os.close(fd)
+    return True
+
+
 def fit(model, norm):
-    p = pd.read_parquet(ROOT/'panel.parquet')
     name = tag(model, norm); dest = ROOT/'fits'/name
-    if (dest/'COMPLETE.json').exists():
+    if (dest/'COMPLETE.json').exists() or (dest/'FAILED.json').exists():
         return name
+    if not claim(dest):
+        print('SKIP claimed elsewhere', name, flush=True)
+        return None
+    # systemd stop sends SIGTERM: turn it into SystemExit so the claim is released.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    p = pd.read_parquet(ROOT/'panel.parquet')
     started = time.time()
     try:
         choices = []
@@ -189,7 +207,20 @@ def fit(model, norm):
     except Exception as error:
         E.save(dest/'FAILED.json', dict(error=str(error), traceback=traceback.format_exc(), time=time.time()))
         raise
+    finally:
+        (dest/'CLAIM.json').unlink(missing_ok=True)
     return name
+
+
+def fit_loop(order):
+    """Worker: take every unclaimed, unfinished configuration in the given model order."""
+    for m in order:
+        for n in NORMS:
+            try:
+                fit(m, n)
+            except Exception as error:
+                print('FIT FAILED', tag(m, n), error, flush=True)
+    print('FIT_LOOP_DONE', order, flush=True)
 
 
 def _fit(args):
@@ -221,6 +252,11 @@ def run_all(workers):
             except Exception as error:
                 failed.append((tag(*job), str(error)))
             E.save(ROOT/'status.json', dict(stage='fitting', done=len(list((ROOT/'fits').glob('*/COMPLETE.json'))), failed=failed, time=time.time()))
+    # Other claim-aware workers may still be fitting: score only once every configuration is terminal.
+    terminal = lambda: all(any((ROOT/'fits'/tag(m, n)/f).exists() for f in ['COMPLETE.json', 'FAILED.json']) for m in N.MODELS for n in NORMS)
+    while not terminal():
+        E.save(ROOT/'status.json', dict(stage='waiting_for_other_fit_workers', done=len(list((ROOT/'fits').glob('*/COMPLETE.json'))), failed=failed, time=time.time()))
+        time.sleep(120)
     E.save(ROOT/'status.json', dict(stage='scoring', failed=failed, time=time.time()))
     score()
     E.save(ROOT/'status.json', dict(stage='complete', failed=failed, time=time.time()))
@@ -409,7 +445,7 @@ def score():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('command', choices=['prepare', 'extract', 'fit', 'all', 'score', 'progress'])
+    ap.add_argument('command', choices=['prepare', 'extract', 'fit', 'fitloop', 'all', 'score', 'progress'])
     ap.add_argument('--models', default=','.join(N.MODELS)); ap.add_argument('--model'); ap.add_argument('--norm')
     ap.add_argument('--workers', type=int, default=2); ap.add_argument('--device', default='cuda:0')
     a = ap.parse_args()
@@ -417,6 +453,8 @@ if __name__ == '__main__':
         extract(a.models.split(','), a.device)
     elif a.command == 'fit':
         fit(a.model, a.norm)
+    elif a.command == 'fitloop':
+        fit_loop(a.models.split(','))
     elif a.command == 'all':
         run_all(a.workers)
     elif a.command == 'progress':
