@@ -441,7 +441,7 @@ def score(wait):
         return frame[cols].rename(columns=names).to_html(index=False, na_rep='', float_format=lambda x: f'{x:.4f}')
     piv = q1.assign(cell=[f'{d:+.4f} ({t:+.2f})' for d, t in zip(q1.dpay, q1.t)]).pivot(index='control', columns='tsfm', values='cell').loc[CONFIGS]
     nb = int(table.bear_n.iloc[0])
-    best = {h: table[(table.head == h) & table.group.isin(['RFF', 'ROCKET'])].iloc[0] for h in HEADS}
+    best = {h: table[(table["head"] == h) & table.group.isin(['RFF', 'ROCKET'])].iloc[0] for h in HEADS}
     html = ('<html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:12mm}body{font-family:sans-serif;margin:16px;font-size:12px}'
             'table{border-collapse:collapse;font-size:9.5px}td,th{border:1px solid #ccc;padding:2px 5px}</style></head><body>'
             '<h1>E249 - random-feature controls on momentum3: RFF and ROCKET through E206\'s heads</h1>'

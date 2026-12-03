@@ -3035,3 +3035,23 @@ Heads (each draw goes through all three):
 Scoring. E206's common test universe (40,652 rows, 297 dates) and scorer, E206 rows replayed to parity. Columns CORR, MMC (historical-meta proxy), c.sharpe, dd(corr), payout, p.sharpe, dd(pay), calmar, burn(d), BTC-USD bear p.sharpe / dd(pay), n. References: E206's momentum ridge, per-asset historical mean of final-fit labels, E206's recommended design-C TSFM rows (chronos2 rolling, t0 rolling, timestral robust, tabpfnts asset). Paired NW20 dpay of every row vs the momentum ridge (Q2) and of each TSFM row vs each random control on head C (Q1). The test window was inspected by E206-E248, so this is descriptive.
 
 Launch: `python3 -m src.cluster run --jobs experiments/e249_rff_momentum3.jobs` -- 15 CPU jobs (one per config, 5 seeds sequential) plus `score --wait`. Root `results/reports/crypto/e249_rff_momentum3/` (fits, `E249_table.csv`, `E249_rff_momentum3.pdf`). Logs `logs/cluster/e249_*.out`.
+
+**Findings (2026-12-03, 225/225 fits, 0 failed; 297 test dates, 40,652 rows).** Payout = 0.1*CORR + proxy MMC, all on the 20-day label; table and PDF in `results/reports/crypto/e249_rff_momentum3/`.
+
+| row | CORR | MMC | payout | p.sharpe | dd(pay) | dpay vs momentum (t) |
+|---|---|---|---|---|---|---|
+| best RFF, FE head (laplace bw1 D4096) | 0.1241 | 0.0660 | 0.0784 | 0.823 | 1.92 | +0.0091 (+0.82) |
+| per-asset historical mean | 0.1229 | 0.0655 | 0.0778 | 0.818 | 1.91 | +0.0085 (+0.77) |
+| best ROCKET, FE head (D256) | 0.1207 | 0.0643 | 0.0764 | 0.800 | 1.98 | +0.0071 (+0.64) |
+| best RFF, A head (laplace bw2 D256) | 0.1151 | 0.0614 | 0.0730 | 0.789 | 1.32 | +0.0036 (+0.57) |
+| E206 chronos2 rolling, C | 0.1001 | 0.0602 | 0.0702 | 0.801 | 1.60 | +0.0009 (+0.05) |
+| E206 momentum ridge | 0.1109 | 0.0582 | 0.0693 | 0.712 | 1.97 | -- |
+| best RFF, C head (laplace bw1 D1024) | 0.0791 | 0.0469 | 0.0548 | 0.659 | 2.53 | -0.0146 (-1.15) |
+| best ROCKET, C head (D256) | 0.0060 | 0.0090 | 0.0096 | 0.141 | 2.80 | -0.0597 (-3.07) |
+
+- **The FE head is the per-asset mean.** Every FE row tracks `asset_mean` with daily payout correlation 0.9999. The best FE row is +0.0006 above it (t +2.77, economically nil), and ROCKET FE is -0.0014 (t -2.04). Once asset level is removed, no random representation of the 33 bins or of the history carries pooled signal that ridge keeps.
+- **Q2: no nonlinear gain.** The best kernel row on the bins (RFF, head A) beats the momentum ridge by +0.0036, t +0.57. It sits 0.0048 *below* the per-asset mean (t -0.51). Wider D does not help: on head A it lowers payout in every RFF family. The per-asset mean itself beats the momentum ridge and every E206 TSFM row on payout (t -0.43..-0.77 the other way, not significant).
+- **Q1: pretraining beats ROCKET but not tuned RFF.** Against ROCKET on head C, every TSFM row wins at t +2.6..+5.1, which is mostly a statement that ROCKET-through-design-C fails (payout ~0). Against the strongest RFF controls (bandwidth multiple 1, both kernels), the TSFM edge is +0.011..+0.020 for chronos2/t0/timestral at t 0.8..1.2, and tabpfnts ties (|t| < 0.3). Only the badly-scaled rbf bw2 controls lose at |t| >= 2. "TSFM state beats a random projection at matched width" is **not established** against a well-scaled RFF. Caveat: the bandwidth multiple was not selected on validation, so "best RFF" is chosen ex post over 2 multiples x 2 kernels x 3 widths.
+- **Design C is the weak head for random features.** Concatenating 1,000+ asset slots of random features through one kernel gives C rows far below A rows for the same draw, and ROCKET C collapses. C's alphas sit at the grid edge on 67% of assets (E206's TSFM rows: 88-98%), so the shared 1e-4..1e4 grid under-shrinks there. The grid was kept to match E206.
+- Per-seed payout sd: median 0.002 on heads A and C (max 0.009), 0.0002 on FE. That is small next to the head gaps, comparable to the A-row ordering (`E249_seed_scores.csv`). BTC bear p.sharpe and dd(pay) are in the PDF.
+- Verdict: **REJECT** both RFF and ROCKET as representations, and Q1 is **unresolved**. The momentum3 signal E206's TSFM rows earn is not separable from per-asset level plus a well-scaled random projection. Any future representation study on momentum3 should report the per-asset mean, not the momentum ridge, as its baseline.
