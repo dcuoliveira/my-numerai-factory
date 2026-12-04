@@ -409,7 +409,7 @@ def score():
     cmp.to_csv(ROOT/'E247_vs_E206_inputs.csv', index=False)
 
     cols = ['model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'maxdd.p', 'calmar', 'burn(d)', 'rank_ic', 'dpay', 't', 'n']
-    fmt = {c: (lambda x: f'{x:.5f}' if isinstance(x, float) and np.isfinite(x) else ('' if isinstance(x, float) else x)) for c in cols+['dpay_vs_E206']}
+    fmt = {c: (lambda x: f'{x:.5f}' if isinstance(x, float) and np.isfinite(x) else ('' if isinstance(x, float) else str(x))) for c in cols+['dpay_vs_E206']}
     best = table[table.model.ne('feature ridge')].groupby('model').head(1)
     html = ('<html><head><meta charset="utf-8"><style>body{font-family:sans-serif;margin:22px;font-size:12px}table{border-collapse:collapse;font-size:10px;page-break-inside:avoid}'
             'td,th{border:1px solid #ccc;padding:2px 5px}img{width:100%;page-break-inside:avoid}</style></head><body>'

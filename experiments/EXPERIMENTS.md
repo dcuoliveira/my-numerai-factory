@@ -2966,6 +2966,17 @@ Reports: `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf`, `E
 
 **Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/` (fits, `E247_summary.csv`, `E247_vs_E206_inputs.csv`, `E247_v20_tsfm_norms.pdf`); caches in `results/reports/crypto/e247_v20_tsfm_norms/cache/` (`/scratch/danielco` was at quota; normalized H is kept in RAM).
 
+**Findings (2026-12-04).** All 32 fits completed; nothing excluded. Every row is scored on the same 47,695 asset-dates and 297 test dates.
+
+- No TSFM x standardization beats the v2.0 feature ridge (payout 0.0530) at |t| >= 2. The best are t0 rolling at 0.0608 (dpay +0.0077, t +0.45), Chronos-2 rolling at 0.0607 (t +0.46), TabPFN-TS asset at 0.0581 (t +0.28) and Timestral rolling/asset at 0.0566 (t +0.24 / +0.33). Picking the best norm per model from this table is selection on the test window.
+- The TSFM edge, such as it is, comes through MMC rather than CORR. The feature ridge has the highest CORR of every row (0.1018), while the leading TSFM rows sit at about 0.051 MMC against its 0.043.
+- The recommended defaults rank first for Chronos-2 and t0 (rolling) and for TabPFN-TS (asset). Timestral robust, at 0.0529, merely ties the baseline; rolling and asset do better on v2.0 inputs. Timestral rolling has the best calmar (0.153; maxdd.p 0.37). The TabPFN-TS rows carry the deepest drawdowns (maxdd.p 2.4-2.9).
+- The per-row norms (l2, dim, dim_center) are the bottom 12 rows for every model, confirming E245. t0 dim_center is negative (payout -0.0054, t -4.03), and every dim/dim_center row except Chronos-2's is at t <= -1.58.
+- **v2.0 inputs are worse than E206's momentum3 covariates.** This is on the intersection of the two studies' samples, at the recommended norm. Every TSFM loses: Chronos-2 -0.0146 (t -0.75), t0 -0.0143 (t -1.58), TabPFN-TS -0.0019 (t -0.18), Timestral -0.0248 (t -2.72). The plain feature ridge loses too: 0.0455 on v2.0 against 0.0698 on momentum3.
+- Not computed: the BTC bear-market p.sharpe/dd(pay) columns (src/analysis/btc_regimes.py).
+
+**Verdict: NO IMPROVEMENT.** Frozen TSFM states over the 22 v2.0 features tie a ridge on the same features at best, and lose to the same pipeline fed momentum3. Keep momentum3 as the TSFM covariate set. Ops note: the first orchestrator crashed in the HTML step (a to_html formatter returned an int); this was fixed and the scoring re-run on 2026-12-04.
+
 ### E248: Per-asset Transformer on momentum3, PAYOUT loss (registered 2026-12-03)
 
 User: "run a transformer torch model with similar parameterization as LSTM per-asset / PAYOUT and optimizing the same loss function."
