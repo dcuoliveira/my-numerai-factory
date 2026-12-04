@@ -4411,19 +4411,19 @@ STUDIES["E256"] = {
 }
 
 
-STUDIES["E251"] = {
+STUDIES["E257"] = {
  "title":"Ensembles of E249/E250 rows with every head-C row removed from the candidate pool",
- "idea":"User asks to add ensembles of the E249 models to the report, removing only the C version from the ensemble trials. Candidates: every scored E249/E250 row whose head is not C -- TSFM A (E206) and FE (E250) for the 4 recommended H, RFF and ROCKET A and FE (5-seed means, 15 configs), the momentum ridge and the per-asset historical mean: 40 rows. Equal-weight average of within-date prediction ranks, scored with E206's CORR/proxy-MMC (matrix_scores, columnwise) on E206's 40,652 common test rows / 297 dates. Pre-specified blends, an exhaustive 2- and 3-member screen (780 + 9,880), and a split-half check (choose the best blend and the best single on the first half of dates, score both on the second half, paired NW20). No refitting. Test window already inspected: in-sample screen rows are upper bounds. Writes OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/E251_*.",
- "runner":"experiments/e249_rff_momentum3.py score","prefix":"e251_","scout_prefix":None,
+ "idea":"User asks to add ensembles of the E249 models to the report, removing only the C version from the ensemble trials. Candidates: every scored E249/E250 row whose head is not C -- TSFM A (E206) and FE (E250) for the 4 recommended H, RFF and ROCKET A and FE (5-seed means, 15 configs), the momentum ridge and the per-asset historical mean: 40 rows. Equal-weight average of within-date prediction ranks, scored with E206's CORR/proxy-MMC (matrix_scores, columnwise) on E206's 40,652 common test rows / 297 dates. Pre-specified blends, an exhaustive 2- and 3-member screen (780 + 9,880), and a split-half check (choose the best blend and the best single on the first half of dates, score both on the second half, paired NW20). No refitting. Test window already inspected: in-sample screen rows are upper bounds. Writes OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/E257_*.",
+ "runner":"experiments/e249_rff_momentum3.py score","prefix":"e257_","scout_prefix":None,
  "models":["rank_blend"],"expected_arms":10660,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
 }
 
 
-STUDIES["E252"] = {
+STUDIES["E258"] = {
  "title":"LightGBM, TabNet and MLP tuned from scratch on momentum3 TSFM and RFF representations, per asset and FE",
- "idea":"User asks to run lgbm, tabnet and mlp tuned from scratch on the momentum3 representations of the TSFMs and RFFs, per asset and FE but no pooled model alone, plus mlp with asset embeddings, and add the results to the E249 report. Representations: E206's cached normalized H for chronos2/t0 (rolling), timestral (robust), tabpfnts (asset) at the window E206 chose for design C; E249 RFF rbf and laplace, bandwidth x1, D=1024, seed 0. Heads: A = one model per asset (E206 eligibility), one shared configuration chosen on the equal-weight mean of per-asset 2024 validation MSE, per-asset early-stopping point carried to the refit; FE = pooled model on within-asset demeaned X and y, prediction = asset label mean + f(x - asset feature mean); EMB (mlp only) = pooled MLP + learned asset embedding. Random search from a fixed grid (lgb 8/8, tabnet 4/6, mlp 8/10/10 configurations for A/FE/EMB), early stopping on 2024 validation, refit on E206 final_fit common rows. 6 representations x 7 model-heads = 42 fits. Scored on E206's 40,652 common test rows by E249's scorer. Development-only, test window already inspected. Writes OUTSIDE results/metrics: results/reports/crypto/e252_nonlinear_heads/ (fits/, smoke/).",
- "runner":"experiments/e252_nonlinear_heads.py","prefix":"e252_","scout_prefix":None,
- "models":["lgb","tabnet","mlp","mlp_emb"],"expected_arms":42,"artifact_root":"results/reports/crypto/e252_nonlinear_heads",
+ "idea":"User asks to run lgbm, tabnet and mlp tuned from scratch on the momentum3 representations of the TSFMs and RFFs, per asset and FE but no pooled model alone, plus mlp with asset embeddings, and add the results to the E249 report. Representations: E206's cached normalized H for chronos2/t0 (rolling), timestral (robust), tabpfnts (asset) at the window E206 chose for design C; E249 RFF rbf and laplace, bandwidth x1, D=1024, seed 0. Heads: A = one model per asset (E206 eligibility), one shared configuration chosen on the equal-weight mean of per-asset 2024 validation MSE, per-asset early-stopping point carried to the refit; FE = pooled model on within-asset demeaned X and y, prediction = asset label mean + f(x - asset feature mean); EMB (mlp only) = pooled MLP + learned asset embedding. Random search from a fixed grid (lgb 8/8, tabnet 4/6, mlp 8/10/10 configurations for A/FE/EMB), early stopping on 2024 validation, refit on E206 final_fit common rows. 6 representations x 7 model-heads = 42 fits. Scored on E206's 40,652 common test rows by E249's scorer. Development-only, test window already inspected. Writes OUTSIDE results/metrics: results/reports/crypto/e258_nonlinear_heads/ (fits/, smoke/).",
+ "runner":"experiments/e258_nonlinear_heads.py","prefix":"e258_","scout_prefix":None,
+ "models":["lgb","tabnet","mlp","mlp_emb"],"expected_arms":42,"artifact_root":"results/reports/crypto/e258_nonlinear_heads",
 }
 
 

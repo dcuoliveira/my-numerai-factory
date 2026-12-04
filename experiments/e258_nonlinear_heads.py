@@ -1,4 +1,4 @@
-"""E252: LightGBM, TabNet and MLP tuned from scratch on E249's momentum3 representations, per asset and FE.
+"""E258: LightGBM, TabNet and MLP tuned from scratch on E249's momentum3 representations, per asset and FE.
 
 Representations (frozen, nothing pretrained is updated):
   chronos2 / t0 / timestral / tabpfnts  E206's cached normalized H at the recommended standardization and the
@@ -34,7 +34,7 @@ import pandas as pd
 import e249_rff_momentum3 as M
 
 REPO = M.REPO
-ROOT = REPO/'results/reports/crypto/e252_nonlinear_heads'
+ROOT = REPO/'results/reports/crypto/e258_nonlinear_heads'
 TARGET = M.TARGET
 REPS = ['chronos2', 't0', 'timestral', 'tabpfnts', 'rff_rbf_bw1_d1024', 'rff_laplace_bw1_d1024']
 HEADS = {'lgb': ['A', 'FE'], 'tabnet': ['A', 'FE'], 'mlp': ['A', 'FE', 'EMB']}
@@ -277,7 +277,7 @@ def fit(rep, model, head, args):
         out = P.p.loc[P.p.test, ['row', 'symbol', 'ucid', 'date', TARGET, 'meta_model']].copy()
         out['prediction'] = pred[P.p.test.to_numpy()]
         M.parquet(dest/'predictions.parquet', out)
-        M.save(dest/'COMPLETE.json', json.loads(json.dumps(dict(study='E252', rep=rep, model=model, head=head, **info,
+        M.save(dest/'COMPLETE.json', json.loads(json.dumps(dict(study='E258', rep=rep, model=model, head=head, **info,
                predictions=int(np.isfinite(out.prediction).sum()), seconds=time.time()-t0, time=time.time()), default=str)))
         print('FIT COMPLETE', dest.name, f'{time.time()-t0:.0f}s', flush=True)
     except Exception as error:

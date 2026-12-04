@@ -312,10 +312,10 @@ def summary(s):
                 'burn(d)': int((pay < 0).sum())}, n=len(s))
 
 
-# ----------------------------------------------------------------------------- E251: non-C ensembles
+# ----------------------------------------------------------------------------- E257: non-C ensembles
 
 def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shade_bears):
-    """E251: equal-weight within-date rank blends of every non-C row; exhaustive 2-3 screen, pre-specified, split half."""
+    """E257: equal-weight within-date rank blends of every non-C row; exhaustive 2-3 screen, pre-specified, split half."""
     from itertools import combinations
     from src.analysis.btc_regimes import bear_summary
     cand = [n for n in ranks.columns if table.loc[n, 'head'] != 'C']
@@ -375,10 +375,10 @@ def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shad
     dd, tt = newey_west(payout[h:, pick_b]-payout[h:, pick_s], lag=20)
     d2, t2 = newey_west(payout[h:, pick_b]-payout[h:, am], lag=20)
     split_t = pd.DataFrame(split).sort_values('H2_payout', ascending=False)
-    for t_, f in [(top_t, 'E251_top_blends.csv'), (pre_t, 'E251_prespecified.csv'), (split_t, 'E251_split_half.csv')]:
+    for t_, f in [(top_t, 'E257_top_blends.csv'), (pre_t, 'E257_prespecified.csv'), (split_t, 'E257_split_half.csv')]:
         t_.to_csv(ROOT/f, index=False)
     pd.DataFrame({'blend': labels, 'size': [len(c) for c in combos], 'payout': means, 'corr': corr.mean(0), 'mmc': mmc.mean(0)}
-                 ).sort_values('payout', ascending=False).to_csv(ROOT/'E251_all_blends.csv', index=False)
+                 ).sort_values('payout', ascending=False).to_csv(ROOT/'E257_all_blends.csv', index=False)
     # Figure: top-3 in-sample blends, best pre-specified, split-half pick, best single, per-asset mean.
     best_pre = labels.index(pre_t.blend.iloc[0])
     lines = [(top[0], '-', 2.2), (top[1], '-', 1.6), (top[2], '-', 1.2), (best_pre, '-.', 1.6), (pick_b, '--', 1.6),
@@ -389,15 +389,15 @@ def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shad
             continue
         seen.add(j); ax.plot(kept, payout[:, j].cumsum(), ls=ls, lw=lw, color=col, label=f'{labels[j]}  ({means[j]:.4f})')
     shade_bears(ax, bears, kept.min(), kept.max()); ax.axvline(kept[h], color='grey', lw=.8)
-    ax.set(title='E251 non-C rank blends: cumulative payout (grey line = split-half boundary; shaded = BTC-USD bear markets)',
+    ax.set(title='E257 non-C rank blends: cumulative payout (grey line = split-half boundary; shaded = BTC-USD bear markets)',
            xlabel='Date', ylabel='Cumulative payout'); ax.grid(alpha=.2)
     ax.legend(loc='upper center', bbox_to_anchor=(.5, -.08), ncol=1, fontsize=8)
-    fig.savefig(ROOT/'E251_ensembles_cumulative_payout.png', dpi=160); plt.close(fig)
+    fig.savefig(ROOT/'E257_ensembles_cumulative_payout.png', dpi=160); plt.close(fig)
     cols = ['blend', 'size', 'corr', 'mmc', 'payout', 'p.sharpe', 'dd(pay)', 'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn(d)',
             'dpay vs mean', 't vs mean', 'dpay vs best single', 't vs best single']
     ren = {'bear_payout_sharpe': 'bear p.sharpe', 'bear_payout_maxdd': 'bear dd(pay)'}
     tab = lambda t_: t_[cols].rename(columns=ren).to_html(index=False, float_format=lambda x: f'{x:.4f}')
-    html = ('<h2>E251 - ensembles without head C</h2><p>Candidate pool: the '+str(K)+' rows whose head is not C (TSFM A and FE, RFF and ROCKET '
+    html = ('<h2>E257 - ensembles without head C</h2><p>Candidate pool: the '+str(K)+' rows whose head is not C (TSFM A and FE, RFF and ROCKET '
             'A and FE as 5-seed means, the momentum ridge, the per-asset mean). Blend = equal-weight average of within-date prediction ranks, '
             f'scored on the same common rows and dates (single rows reproduce the table to {parity:.1e}). '
             f'{len(screen):,} exhaustive 2- and 3-member blends plus {len(pre)} pre-specified. '
@@ -408,7 +408,7 @@ def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shad
             + f'<p>H2 paired NW20: chosen blend minus chosen single {dd:+.4f} (t {tt:+.2f}); chosen blend minus per-asset mean {d2:+.4f} (t {t2:+.2f}).</p>'
             '<h3>Pre-specified blends, by payout</h3>'+tab(pre_t)
             + '<h3>Top 20 of the exhaustive 2-3 member screen (in-sample), by payout</h3>'+tab(top_t)
-            + '<h3>Cumulative payout</h3><img style="width:100%" src="E251_ensembles_cumulative_payout.png">')
+            + '<h3>Cumulative payout</h3><img style="width:100%" src="E257_ensembles_cumulative_payout.png">')
     summary_out = dict(K=K, screen=len(screen), parity=parity, best_single=labels[best_single], top=labels[top[0]], top_payout=float(means[top[0]]),
                        split_blend=labels[pick_b], split_single=labels[pick_s], h2_blend=float(m2[pick_b]), h2_single=float(m2[pick_s]),
                        h2_mean=float(m2[am]), h2_t_vs_single=float(tt), h2_t_vs_mean=float(t2))

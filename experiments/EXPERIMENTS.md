@@ -3245,7 +3245,7 @@ A forward-vs-E247 table puts each row's payout on both windows side by side.
 - **The E249 verdict stands.** No head on any representation beats the per-asset mean on payout. The best pretrained rows, chronos2 FE and t0 FE (0.072-0.073), sit level with the best random-feature A rows and below the mean.
 - Figure `E249_heads_by_model.png` and table `E249_heads_by_model.csv` are in the E249 PDF.
 
-### E251: Ensembles of E249/E250 rows, head-C rows removed from the pool (registered 2026-12-04)
+### E257: Ensembles of E249/E250 rows, head-C rows removed from the pool (registered 2026-12-04 as E251; renumbered E257 because a concurrent session registered E251-E256 the same day)
 
 User: "Now add to the report ensembles of the models removing the "C" version only from the ensemble trials".
 
@@ -3259,7 +3259,7 @@ Ensemble = equal-weight average of within-date prediction ranks, scored with E20
 2. An exhaustive 2- and 3-member screen (780 + 9,880 blends). This is in-sample on the scored window, so read its top rows as upper bounds.
 3. A split-half check: the best blend and the best single row are chosen on the first 148 dates and scored on the last 149, with a paired NW20 t.
 
-The top blends also get paired NW20 deltas against the per-asset mean and against the best single non-C row. No refitting. Runs inside `python3 experiments/e249_rff_momentum3.py score`, adds a section to `E249_rff_momentum3.pdf`, and writes `results/reports/crypto/e249_rff_momentum3/E251_*.csv`. Host: local.
+The top blends also get paired NW20 deltas against the per-asset mean and against the best single non-C row. No refitting. Runs inside `python3 experiments/e249_rff_momentum3.py score`, adds a section to `E249_rff_momentum3.pdf`, and writes `results/reports/crypto/e249_rff_momentum3/E257_*.csv`. Host: local.
 
 **Findings (2026-12-04).** 40 candidates, 10,660 exhaustive blends plus 10 pre-specified, scored on 297 dates. Single rows reproduce the E249 table to 1.9e-16. Paired NW20 deltas.
 - **No blend reliably beats the per-asset mean (0.0778).** The best pre-specified blend, all 40 non-C rows, pays 0.0794 (t +0.36 against the mean). The best in-sample 3-member blend, momentum ridge + RFF laplace bw1 D256 A + any RFF FE row, pays 0.0838 (t +0.97). That is an upper bound, and its top 20 are the same blend with interchangeable FE rows, which are all about the mean.
@@ -3267,7 +3267,7 @@ The top blends also get paired NW20 deltas against the per-asset mean and agains
 - **TSFM blends hurt.** TSFM FE (4) pays 0.0650 and TSFM A + FE (8) pays 0.0634, both below the mean (t -1.9 and -2.1). Adding the mean to the TSFM FE rows still leaves 0.0683 (t -1.85).
 - Verdict: no ensemble improves on the per-asset mean. Equal-weighting everything is the only blend that ties it.
 
-### E252: LightGBM, TabNet and MLP tuned from scratch on momentum3 TSFM and RFF representations, per asset and FE (registered 2026-12-04)
+### E258: LightGBM, TabNet and MLP tuned from scratch on momentum3 TSFM and RFF representations, per asset and FE (registered 2026-12-04 as E252; renumbered E258 for the same collision)
 
 User: "run lgbm, tabnet and mlp tuned from scratch on the momentum dataset representations of TSFMs and RFFs, both per asset and FE but no panel alone. for the mlp also try mlp+asset embeddings. run this and add results to the report".
 
@@ -3289,4 +3289,4 @@ The lowest validation MSE wins. That configuration is refitted on E206's final_f
 
 Scoring: E249's scorer on E206's 40,652 common test rows and 297 dates. The rows are added to `E249_rff_momentum3.pdf` against the E249/E250 ridge heads and the per-asset mean.
 
-Runner `experiments/e252_nonlinear_heads.py --rep <rep> --model <lgb|tabnet|mlp> [--head ...] [--device cuda]`. Output `results/reports/crypto/e252_nonlinear_heads/fits/<rep>_<model>_<head>/`. Logs `logs/cluster/e252_*.out`.
+Runner `experiments/e258_nonlinear_heads.py --rep <rep> --model <lgb|tabnet|mlp> [--head ...] [--device cuda]`. Output `results/reports/crypto/e258_nonlinear_heads/fits/<rep>_<model>_<head>/`. Logs `logs/cluster/e258_*.out`.
