@@ -3084,6 +3084,23 @@ Design: E246's panel LSTM, unchanged protocol (same data, folds, walls, batches,
 Launch: `python3 experiments/e251_lstm_panel_fe.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e251_lstm_panel_fe.jobs` (GPU workers, lock-file queue), then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`.
 Output: `results/reports/crypto/e251_lstm_panel_fe/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
 
+Findings (2026-12-04, 36/36 units, no failures; E246's common covered sample, 429 dates):
+
+| model | CORR | MMC | payout | p.sharpe | dd(pay) | bear p.sharpe | bear dd(pay) | t vs ridge FE | t vs hist mean |
+|---|---|---|---|---|---|---|---|---|---|
+| per-asset hist. mean (ref) | 0.1171 | 0.0545 | 0.0662 | 0.65 | 3.38 | 0.61 | 1.41 | +0.15 | -- |
+| ridge pooled FE (ref) | 0.1190 | 0.0529 | 0.0648 | 0.57 | 4.65 | 0.59 | 1.43 | -- | -0.15 |
+| **LSTM panel+FE+emb / CORR** | **0.1286** | 0.0506 | 0.0634 | 0.61 | 4.09 | 0.65 | 1.21 | -0.25 | -0.23 |
+| LSTM panel+FE+emb / PAYOUT | 0.1027 | 0.0475 | 0.0578 | 0.52 | 4.66 | 0.56 | 1.80 | -0.74 | -0.63 |
+| LSTM per-asset / PAYOUT (E246 best) | 0.0954 | 0.0460 | 0.0556 | 0.61 | 2.50 | 0.59 | 1.79 | -0.78 | -0.83 |
+| LSTM panel+FE+emb / MSE | 0.1066 | 0.0347 | 0.0453 | 0.42 | 5.41 | 0.42 | 1.59 | -3.08 | -1.71 |
+
+- **Asset FE + embeddings rescue the panel LSTM.** Paired against the plain panel LSTM with the same loss: CORR loss +0.0453 payout (NW20 t +2.38), PAYOUT loss +0.0674 (t +2.95), MSE +0.0208 (t +1.08). The CORR and PAYOUT gains clear |t| >= 2.
+- **The panel+FE+emb CORR net is now the best network in E246/E248/E251** and has the highest CORR in the table, 0.1286. It still does not beat the references on payout (t -0.25 against the pooled FE ridge, -0.23 against the historical mean), and it is not distinguishable from the per-asset PAYOUT LSTM (+0.0078, t +0.70).
+- **It is mostly the pooled FE ridge again.** Mean within-date rank correlation with the pooled FE ridge is 0.85, with the historical mean 0.60, and with the per-asset PAYOUT LSTM 0.51. A 50/50 rank blend with the per-asset PAYOUT LSTM pays 0.0644 (+0.0010 against the panel net alone, t +0.17).
+- Training still stops almost at once. MSE selects epoch 1 in all 12 units. CORR selects 1-2 in 9 of 12 (fold 1 up to 16). PAYOUT runs longer (1-10, one at 43).
+- Not ablated: FE and embedding enter together, so how much each contributes is not separated.
+
 ### E252: Ensembles of the E246 + E248 networks, every 2-4 member rank blend (registered 2026-12-04)
 
 User: "take the union between the tried models in E246 and E248 and try ensembles of then using u to 4 standlone mode combinations."

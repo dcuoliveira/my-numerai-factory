@@ -31,6 +31,13 @@ LABEL = {'lstm_asset_mse': 'LSTM per-asset / MSE', 'lstm_asset_corr': 'LSTM per-
          'lstm_panel_corr': 'LSTM panel / CORR', 'lstm_panel_payout': 'LSTM panel / PAYOUT',
          'ridge_pooled_fe': 'Ridge pooled FE (ref)', 'ridge_asset': 'Ridge per-asset (ref)',
          'baseline': 'Per-asset hist. mean (ref)'}
+# E251: panel LSTM + asset fixed effects + learnable asset embeddings, reported here beside E246.
+# `e251_lstm_panel_fe.py publish` symlinks its units and portfolios into this ROOT's fits/.
+from experiments import e251_lstm_panel_fe as E251  # noqa: E402  (no patching at import)
+VARIANTS += [E251.tag_of(l) for l in E.LOSSES]
+LABEL.update({E251.tag_of(l): f'LSTM panel+FE+emb / {l.upper()}' for l in E.LOSSES})
+_e246_units = E.units
+E.units = lambda: _e246_units() + E251.units()
 # Overridable by a study that reuses this report (E248 does).
 PERF_PDF, DIAG_PDF = 'E246_performance.pdf', 'E246_training_diagnostics.pdf'
 PERF_TITLE = 'E246 - Walk-forward LSTM: MSE / CORR / PAYOUT x per-asset / panel'
@@ -192,6 +199,8 @@ def perf():
             *COVER_NETWORK,
             'per-asset = independent parameter block per asset (>=80 selection-train rows), trained jointly in 4-date batches;',
             '  panel = one shared block. Seeds 0,1,2; portfolios average the per-date ranks of the 3 seeds.',
+            '  panel+FE+emb (E251) = the panel block fed an 8-dim learnable asset embedding at every step, plus a learnable',
+            '  per-asset logit bias (fixed effect); assets unseen in the phase being trained get a zero slot.',
             'Walk-forward refit every 6 months, labels dated <= refit - 35 days, validation = last 126 eligible dates,',
             '  selection-train ends 35 days before validation. Early stop on the validation objective, then refit on',
             '  train+val for the selected epoch count.',
