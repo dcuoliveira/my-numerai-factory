@@ -4426,6 +4426,13 @@ STUDIES["E258"] = {
  "models":["lgb","tabnet","mlp","mlp_emb"],"expected_arms":42,"artifact_root":"results/reports/crypto/e258_nonlinear_heads",
 }
 
+STUDIES["E259"] = {
+ "title":"Panel Transformer with EITHER asset fixed effects OR learnable asset embeddings: CORR / PAYOUT",
+ "idea":"User asks to train the Transformer with FE or embeddings and with CORR or PAYOUT loss on the same dataset (crypto/v2.0-e205-ts-momentum3). E248's Transformer block (d_model 60, 4 heads, ff 120, one post-norm layer, sinusoidal positions, input dropout 0.1, last position -> sigmoid) as ONE shared panel block, with E251's asset parts: panelfe = per-asset logit bias (init 0, in-proj 33); panelemb = 8-dim nn.Embedding concatenated to every step (in-proj 41), no bias. Slots per training phase; unseen assets -> zero slot 0. E246 protocol unchanged (4 folds, wall 35d, val 126, early stop max 150 / patience 15, refit train+val, 3 seeds rank-averaged, Adam 1e-3). 2 arms x 2 losses x 4 folds x 3 seeds = 48 units, 4 portfolios. GPU workers. OUTSIDE results/metrics: results/reports/crypto/e259_transformer_panel_fe/ (prepared arrays/refs symlinked from E246); published into E246 fits/ and reported in E246_performance.pdf / E246_training_diagnostics.pdf. Development-only, as E246.",
+ "runner":"experiments/e259_transformer_panel_fe.py","prefix":"e259_","scout_prefix":None,
+ "models":["tf_panelfe_corr","tf_panelfe_payout","tf_panelemb_corr","tf_panelemb_payout"],"expected_arms":4,"artifact_root":"results/reports/crypto/e259_transformer_panel_fe",
+}
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

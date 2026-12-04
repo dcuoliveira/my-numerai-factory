@@ -3290,3 +3290,13 @@ The lowest validation MSE wins. That configuration is refitted on E206's final_f
 Scoring: E249's scorer on E206's 40,652 common test rows and 297 dates. The rows are added to `E249_rff_momentum3.pdf` against the E249/E250 ridge heads and the per-asset mean.
 
 Runner `experiments/e258_nonlinear_heads.py --rep <rep> --model <lgb|tabnet|mlp> [--head ...] [--device cuda]`. Output `results/reports/crypto/e258_nonlinear_heads/fits/<rep>_<model>_<head>/`. Logs `logs/cluster/e258_*.out`.
+
+### E259: Panel Transformer with EITHER asset fixed effects OR learnable asset embeddings, CORR / PAYOUT (registered 2026-12-04)
+
+User: "now train transformer with FE or emb and with CORR or payout. same dataset."
+
+Design: E248's Transformer block (d_model 60, 4 heads, feed-forward 120, one post-norm encoder layer, sinusoidal positions, input dropout 0.1, last position -> Linear -> sigmoid), run as ONE shared panel block on `crypto/v2.0-e205-ts-momentum3`, with E251's two asset parts as separate arms: `panelfe` (per-asset logit bias, init 0) and `panelemb` (8-dim learnable embedding concatenated to every step, in-projection 41 wide, no bias). Losses CORR and PAYOUT. E246 protocol unchanged: 4 folds, 35-day wall, 126-date validation, early stop max 150 / patience 15, refit on train+val, 3 seeds rank-averaged. 48 units.
+Smoke: FE-only at init equals the E248 Transformer as one shared block (same seed, max diff 0); FE moves only its asset's logit; embedding-only with a zero embedding equals the E248 Transformer on [x, 0] (diff 0). One fold-3 epoch: ~60-80 s with snapshots, 0.7 GB GPU.
+
+Launch: `python3 experiments/e259_transformer_panel_fe.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e259_transformer_panel_fe.jobs`, then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`. Host: GPU workers on deepfour / deepfive / deepsix.
+Output: `results/reports/crypto/e259_transformer_panel_fe/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
