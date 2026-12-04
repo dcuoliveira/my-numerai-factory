@@ -3090,4 +3090,9 @@ User: "take the union between the tried models in E246 and E248 and try ensemble
 
 Design: the 7 networks (E246's 6 LSTMs, E248's per-asset Transformer), 3-seed portfolios. Equal-weight per-date rank average for all 91 combinations of 2-4 members plus the 7 singles, on E246's common covered sample. Per-period payout, NW20 paired dpay against each blend's best member and the refs, BTC-USD bear columns. Picking the top blend out of 91 on the test window is in-sample.
 
-Launch: `python3 experiments/e252_ensembles.py` (CPU, seconds). Output: `results/reports/crypto/e252_e246_e248_ensembles/` (E252_ensembles.pdf, ensembles.csv).
+Launch: `python3 experiments/e252_ensembles.py` (CPU, ~11 min: 101 scorings). Output: `results/reports/crypto/e252_e246_e248_ensembles/` (E252_ensembles.pdf, ensembles.csv).
+
+Findings (2026-12-04): **no blend beats the baselines; combining adds nothing detectable.** 429 common dates, 98 rows.
+- Best blend: A-pay + TF-A-pay (the per-asset PAYOUT LSTM and Transformer), payout 0.0576, p.sharpe 0.61, dd(pay) 3.26, +0.0020 against its best member (NW20 t +0.36). Only 4 of 91 blends beat their best member at all (max t +0.36, min -3.91), 0 beat the per-asset historical mean (0.0662) or the pooled FE ridge (0.0648).
+- The top rows are all built on A-pay / TF-A-pay / A-corr, which rank alike (within-date prediction rho 0.59-0.77). The panel nets are near-orthogonal to them (rho 0.06-0.19) but too weak to help: adding P-mse lowers payout while cutting dd(pay) (A-pay + P-mse + TF-A-pay: 0.0572, dd 2.84, bear dd 0.95 against 1.76). A-mse is uncorrelated with everything (|rho| < 0.02) and is noise (payout 0.006).
+- Risk, not level, is what blending buys, as in earlier screens: the lowest-dd blends (A-pay + P-pay, dd 1.51) pay half as much (0.028).
