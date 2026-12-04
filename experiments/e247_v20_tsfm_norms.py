@@ -308,8 +308,17 @@ def summarize(s):
             'calmar': pay.mean()/dd if dd > 0 else np.nan, 'burn(d)': int((pay < 0).sum()), 'rank_ic': s.rank_ic.mean(), 'mse': s.mse.mean()}
 
 
+def bear_stats(pay, bear_summary):
+    s = pd.DataFrame(dict(payout=pay.to_numpy()), index=pd.DatetimeIndex(pay.index))
+    b = bear_summary(s, BEARS_CACHE)
+    return {'bear p.sharpe': b['bear_payout_sharpe'], 'bear dd(pay)': b['bear_payout_maxdd'], 'bear_n': b['bear_n']}
+
+
 def score():
     from src.analysis.cross_target import newey_west
+    from src.analysis.btc_regimes import BEAR_DROP, bear_periods, bear_summary, describe, shade_bears
+    global BEARS_CACHE
+    bears = BEARS_CACHE = bear_periods()
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -334,7 +343,7 @@ def score():
         ref_n = s.n.to_numpy() if ref_n is None else ref_n
         np.testing.assert_array_equal(s.n.to_numpy(), ref_n)
         pay[k] = .1*s['corr']+s.mmc
-        rows.append(dict(tag=k, **info[k], **summarize(s), n=len(dates)))
+        rows.append(dict(tag=k, **info[k], **summarize(s), **bear_stats(pay[k], bear_summary), n=len(dates)))
     table = pd.DataFrame(rows)
     for i, r in table.iterrows():
         if r.tag == 'v2.0 feature ridge':
@@ -354,7 +363,9 @@ def score():
     for c, r in zip(plt.get_cmap('turbo')(np.linspace(.03, .97, len(table))), table.itertuples()):
         base_row = r.model == 'feature ridge'
         ax.plot(daily.index, daily[r.tag].cumsum(), label=label[r.tag], color='black' if base_row else c, lw=2.6 if base_row else 1.1, ls='--' if base_row else '-')
-    ax.set(title='E247 — TSFM states on v2.0 features, design-C per-asset ridge: cumulative payout (all rows; dashed black = v2.0 feature ridge)',
+    t0_, t1_ = pd.Timestamp(daily.index.min()), pd.Timestamp(daily.index.max())
+    shade_bears(ax, bears, t0_, t1_)
+    ax.set(title='E247 — TSFM states on v2.0 features, design-C per-asset ridge: cumulative payout (all rows; dashed black = v2.0 feature ridge; shaded = BTC-USD bear markets)',
            xlabel='Date', ylabel='Cumulative payout score (0.1 CORR + proxy MMC)')
     ax.grid(alpha=.2); ax.legend(loc='upper center', bbox_to_anchor=(.5, -.07), ncol=5, fontsize=7)
     fig.savefig(ROOT/'E247_cumulative_all.png', dpi=150); plt.close(fig)
@@ -365,9 +376,23 @@ def score():
         for c, r in zip(plt.get_cmap('tab10')(np.arange(len(sub))), sub.itertuples()):
             ax.plot(daily.index, daily[r.tag].cumsum(), color=c, lw=2.2 if r.recommended else 1.1, label=r.standardization+(' (recommended)' if r.recommended else ''))
         ax.plot(daily.index, daily['v2.0 feature ridge'].cumsum(), color='black', ls='--', lw=2, label='v2.0 feature ridge')
+        shade_bears(ax, bears, t0_, t1_)
         ax.set_title(m); ax.grid(alpha=.2); ax.legend(fontsize=8)
-    fig.suptitle('Cumulative payout by TSFM, one line per H standardization')
+    fig.suptitle('Cumulative payout by TSFM, one line per H standardization (shaded = BTC-USD bear markets)')
     fig.savefig(ROOT/'E247_cumulative_by_model.png', dpi=150); plt.close(fig)
+
+    fig, axes = plt.subplots(2, 4, figsize=(20, 10), layout='constrained', sharey=True)
+    for ax, n in zip(axes.ravel(), NORMS):
+        sub = table[table.standardization.eq(n)].sort_values('payout', ascending=False)
+        for r in sub.itertuples():
+            ax.plot(daily.index, daily[r.tag].cumsum(), color=colors[r.model], lw=2.2 if r.recommended else 1.3,
+                    label=f'{r.model} {r.payout:.4f}'+(' (rec.)' if r.recommended else ''))
+        ax.plot(daily.index, daily['v2.0 feature ridge'].cumsum(), color='black', ls='--', lw=1.8,
+                label=f"feature ridge {table.set_index('tag').payout['v2.0 feature ridge']:.4f}")
+        shade_bears(ax, bears, t0_, t1_)
+        ax.set_title(n); ax.grid(alpha=.2); ax.legend(fontsize=7, loc='upper left'); ax.tick_params(axis='x', labelrotation=30, labelsize=7)
+    fig.suptitle('Cumulative payout by H standardization, one line per TSFM (legend: mean daily payout; thick = recommended norm; dashed = v2.0 feature ridge; shaded = BTC-USD bear markets)')
+    fig.savefig(ROOT/'E247_cumulative_by_norm.png', dpi=150); plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(14, 12), layout='constrained')
     im = ax.imshow(np.corrcoef(daily.to_numpy().T), vmin=-1, vmax=1, cmap='RdBu_r')
@@ -399,7 +424,8 @@ def score():
         cmp_rows.append(dict(row=key, study=study, inputs='v2.0 22' if study == 'E247' else 'momentum3 33', model=m, standardization=n))
     cdates = sorted(set.intersection(*[set(s.index) for s in cmp_pay.values()]))
     for r in cmp_rows:
-        r.update(summarize(cmp_pay[r['row']].loc[cdates])); r['n'] = len(cdates)
+        cs = cmp_pay[r['row']].loc[cdates]
+        r.update(summarize(cs)); r.update(bear_stats(.1*cs['corr']+cs['mmc'], bear_summary)); r['n'] = len(cdates)
     cmp = pd.DataFrame(cmp_rows)
     for i, r in cmp[cmp.study.eq('E247')].iterrows():
         twin = cmp[(cmp.study == 'E206') & (cmp.model == r.model)].row.iloc[0]
@@ -408,7 +434,7 @@ def score():
     cmp = cmp.sort_values('payout', ascending=False).reset_index(drop=True)
     cmp.to_csv(ROOT/'E247_vs_E206_inputs.csv', index=False)
 
-    cols = ['model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'maxdd.p', 'calmar', 'burn(d)', 'rank_ic', 'dpay', 't', 'n']
+    cols = ['model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'bear p.sharpe', 'maxdd.p', 'bear dd(pay)', 'calmar', 'burn(d)', 'rank_ic', 'dpay', 't', 'n']
     fmt = {c: (lambda x: f'{x:.5f}' if isinstance(x, float) and np.isfinite(x) else ('' if isinstance(x, float) else str(x))) for c in cols+['dpay_vs_E206']}
     best = table[table.model.ne('feature ridge')].groupby('model').head(1)
     html = ('<html><head><meta charset="utf-8"><style>body{font-family:sans-serif;margin:22px;font-size:12px}table{border-collapse:collapse;font-size:10px;page-break-inside:avoid}'
@@ -422,17 +448,20 @@ def score():
             f'Test 2025-01-01..2026-02-19; every row is on the same {len(common):,} asset-dates / {len(dates)} dates where all rows predict. '
             'Payout = 0.1 CORR + historical-meta proxy MMC; sharpe.p = mean / population sd of daily payout; maxdd.p = deepest fall of cumulative payout; '
             'burn(d) = days with negative payout. dpay / t: paired Newey-West (lag 20) daily-payout delta vs the v2.0 feature ridge '
-            '(per-asset ridge on the same 22 features, same training rows).</p>'
+            '(per-asset ridge on the same 22 features, same training rows). '
+            f'bear p.sharpe / bear dd(pay): the same two statistics on the {int(table.bear_n.iloc[0])} of {len(dates)} test dates inside BTC-USD bear markets '
+            f'(peak-to-trough falls of at least {BEAR_DROP:.0%} in the BTC-USD close, labelled ex post; bear dates are cumulated in order with the gaps skipped): '
+            f'{describe(bears, pd.Timestamp(dates[0]), pd.Timestamp(dates[-1]))}. Shaded on the cumulative-payout plots.</p>'
             + (f'<p><b>Excluded (no completed fit):</b> {", ".join(excluded)}</p>' if excluded else '')
             + '<h2>Payout by standardization</h2>'+pivot.to_html(float_format=lambda v: f'{v:.5f}')
             + '<h2>Best standardization per TSFM</h2>'+best[cols].to_html(index=False, formatters=fmt, na_rep='')
             + '<h2>All rows, by payout</h2>'+table[cols].to_html(index=False, formatters=fmt, na_rep='')
-            + '<h2>Cumulative payout</h2><img src="E247_cumulative_all.png"><img src="E247_cumulative_by_model.png">'
+            + '<h2>Cumulative payout</h2><img src="E247_cumulative_all.png"><img src="E247_cumulative_by_model.png"><img src="E247_cumulative_by_norm.png">'
             + '<h2>Daily-payout correlation</h2><img style="width:88%" src="E247_payout_correlation.png">'
             + '<h2>Same models, other inputs: v2.0 22 vs E206 momentum3 33 covariates</h2>'
             f'<p>Recommended standardization only (Chronos-2/t0 rolling, TabPFN-TS asset, Timestral robust), so no row picks its norm on the test window. '
             f'Intersection of both studies\' common samples: {len(inter):,} asset-dates, {len(cdates)} dates. dpay_vs_E206 / t: paired NW20 delta vs the same TSFM on momentum3.</p>'
-            + cmp[['study', 'inputs', 'model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'maxdd.p', 'dpay_vs_E206', 't', 'n']].to_html(index=False, formatters=fmt, na_rep='')
+            + cmp[['study', 'inputs', 'model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'bear p.sharpe', 'maxdd.p', 'bear dd(pay)', 'dpay_vs_E206', 't', 'n']].to_html(index=False, formatters=fmt, na_rep='')
             + '<p>Historical comparison on a test window already inspected by E206/E245; pretrained checkpoints may overlap the history. '
               'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p></body></html>')
     page = ROOT/'E247_v20_tsfm_norms.html'; page.write_text(html)
