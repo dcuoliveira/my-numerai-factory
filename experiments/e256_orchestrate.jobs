@@ -1,0 +1,2 @@
+# E256 orchestrator: merges forward states as they land, runs the 32 E247 + 33 E254 fits (one worker per cpu), momentum3 fits, waits for E255, scores, PDF
+cores=3 ram=72 name=e256_orchestrate -- env E247_VARIANT=e256 python3 -u experiments/e256_forward.py orchestrate
