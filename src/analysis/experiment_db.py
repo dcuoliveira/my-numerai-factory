@@ -4355,6 +4355,14 @@ STUDIES["E249"] = {
 }
 
 
+STUDIES["E250"] = {
+ "title":"Pooled fixed-effect ridge head on E206's TSFM states, for E249's A/C/FE head comparison",
+ "idea":"User asks for E249's head comparison (A per-asset own, C per-asset design-C concatenation, FE pooled ridge with unpenalised asset fixed effects) across every tried model, running whatever TSFM heads are missing first. E206 already has A and C for the recommended standardizations (chronos2 rolling w252, t0 rolling w252, timestral robust, tabpfnts asset); FE is missing. Fit E249's pooled_fe (within transform, alpha logspace(-4,8,49) on pooled 2024 validation MSE, fresh final fit on E206 final_fit common rows) on E206's cached normalized H (the window E206 selected for design C), 4 fits, deterministic, CPU. Scored with E249's scorer on E206's 40,652 common test rows; E206's A rows read from its fits. Writes OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/fits/tsfm_<model>_FE/; reads /scratch/danielco/e206_momentum3_tsfm/normalizations. Development-only, test window already inspected.",
+ "runner":"experiments/e249_rff_momentum3.py fit-tsfm-fe","prefix":"e250_","scout_prefix":None,
+ "models":["tsfm_fe_ridge"],"expected_arms":4,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 
