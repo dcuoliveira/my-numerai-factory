@@ -4363,6 +4363,22 @@ STUDIES["E250"] = {
 }
 
 
+STUDIES["E251"] = {
+ "title":"Panel LSTM with asset fixed effects and learnable asset embeddings: MSE / CORR / PAYOUT",
+ "idea":"User asks to run E246's panel LSTM x {corr, mse, payout} with FE and learnable asset embeddings, and report the findings inside the E246 report. E246's shared LSTM (60 hidden, 1 layer, sequence 84, input dropout 0.1, sigmoid head, Adam lr 1e-3, no weight decay, early stop on validation objective max 150 / patience 15, refit on train+val, 4 folds, 3 seeds rank-averaged) on crypto/v2.0-e205-ts-momentum3, plus (a) an 8-dim nn.Embedding per asset concatenated to every step's 33 features and (b) a per-asset learnable logit bias (fixed effect, init 0). Slots assigned per training phase from the rows trained on; assets absent from that phase map to a zero, gradient-free slot 0. 3 losses x 4 folds x 3 seeds = 36 units, 3 portfolios (lstm_panelfe_{mse,corr,payout}). GPU workers on deepfour/deepfive. OUTSIDE results/metrics: results/reports/crypto/e251_lstm_panel_fe/ (prepared arrays/refs symlinked from E246); units and portfolios symlinked into the E246 fits/ dir and reported in E246_performance.pdf / E246_training_diagnostics.pdf. Development-only, as E246.",
+ "runner":"experiments/e251_lstm_panel_fe.py","prefix":"e251_","scout_prefix":None,
+ "models":["lstm_panelfe_mse","lstm_panelfe_corr","lstm_panelfe_payout"],"expected_arms":3,"artifact_root":"results/reports/crypto/e251_lstm_panel_fe",
+}
+
+
+STUDIES["E252"] = {
+ "title":"Ensembles of the E246 + E248 networks: every 2-4 member rank blend",
+ "idea":"User asks to take the union of the models tried in E246 (6 LSTMs: per-asset/panel x MSE/CORR/PAYOUT) and E248 (per-asset Transformer PAYOUT) and try ensembles of up to 4 standalone models. Equal-weight per-date rank average of the 3-seed portfolio predictions, all C(7,2)+C(7,3)+C(7,4)=91 combinations plus the 7 singles, on E246's common covered sample (429 test dates). Payout rebuilt per period with E246's scorer; paired NW20 dpay against each blend's best member and against the per-asset historical mean and pooled FE ridge refs; BTC-USD bear columns. CPU, seconds. OUTSIDE results/metrics: results/reports/crypto/e252_e246_e248_ensembles/. Development-only; selecting the best of 91 blends on the test window is in-sample.",
+ "runner":"experiments/e252_ensembles.py","prefix":"e252_","scout_prefix":None,
+ "models":["rank_blend"],"expected_arms":98,"artifact_root":"results/reports/crypto/e252_e246_e248_ensembles",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

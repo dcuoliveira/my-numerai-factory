@@ -3074,3 +3074,20 @@ Launch: `python3 -m src.cluster run --jobs experiments/e249_rff_momentum3.jobs` 
 User: "add to the pdf a plot of subplots comparing A's, C's and FE's across the tried models. also, if we dont have A and FE for the TSFMs based fature, run now before adding."
 
 E206 already holds heads A (design A, each asset's own standardized H through its own dual ridge, identical to E249's head A) and C for the four recommended standardizations: chronos2 rolling, t0 rolling, timestral robust and tabpfnts asset. The pooled FE head is missing. Design: E249's `pooled_fe` on E206's cached normalized H (`/scratch/danielco/e206_momentum3_tsfm/normalizations/<model>/<norm>/{selection,final}_<w>/H.npy`), at the window E206 selected for design C (252 for both rolling rows, 126 otherwise). The head is a within-asset demeaned pooled ridge with an unpenalised asset effect, alpha logspace(-4, 8, 49) chosen on pooled 2024 validation MSE and refitted on E206's final_fit common rows. 4 deterministic CPU fits. Outputs `results/reports/crypto/e249_rff_momentum3/fits/tsfm_<model>_FE/`. E249's scorer then adds the TSFM A and FE rows and a head-comparison figure (A / C / FE for every model) to `E249_rff_momentum3.pdf`. Launch: `python3 experiments/e249_rff_momentum3.py fit-tsfm-fe --model <m>` per model, then `score`. Host: local.
+
+### E251: Panel LSTM with asset fixed effects and learnable asset embeddings (registered 2026-12-04)
+
+User: "run LSTM panel x corr / mse / payout with FE and learnable asset embeddings. then report the findings inside the E246 report"
+
+Design: E246's panel LSTM, unchanged protocol (same data, folds, walls, batches, objectives, early stopping, refit, 3 seeds), with an 8-dim learnable asset embedding concatenated to every step's input (33 -> 41) and a learnable per-asset logit bias (fixed effect, init 0). Asset slots come from the rows of the phase being trained; assets absent from it use a zero, gradient-free slot 0. Smoke: with zero embedding and FE the net equals E246's panel LSTM on [x, 0] exactly; the FE moves only its asset's logit. 36 units.
+
+Launch: `python3 experiments/e251_lstm_panel_fe.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e251_lstm_panel_fe.jobs` (GPU workers, lock-file queue), then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`.
+Output: `results/reports/crypto/e251_lstm_panel_fe/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
+
+### E252: Ensembles of the E246 + E248 networks, every 2-4 member rank blend (registered 2026-12-04)
+
+User: "take the union between the tried models in E246 and E248 and try ensembles of then using u to 4 standlone mode combinations."
+
+Design: the 7 networks (E246's 6 LSTMs, E248's per-asset Transformer), 3-seed portfolios. Equal-weight per-date rank average for all 91 combinations of 2-4 members plus the 7 singles, on E246's common covered sample. Per-period payout, NW20 paired dpay against each blend's best member and the refs, BTC-USD bear columns. Picking the top blend out of 91 on the test window is in-sample.
+
+Launch: `python3 experiments/e252_ensembles.py` (CPU, seconds). Output: `results/reports/crypto/e252_e246_e248_ensembles/` (E252_ensembles.pdf, ensembles.csv).

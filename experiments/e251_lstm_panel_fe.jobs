@@ -1,0 +1,6 @@
+# E251: panel LSTM + asset FE + learnable asset embeddings, MSE/CORR/PAYOUT (E246 protocol); GPU workers sharing a lock-file queue.
+# python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e251_lstm_panel_fe.jobs
+cores=1 ram=16 gpu=1 name=e251_w0 -- python3 -u experiments/e251_lstm_panel_fe.py worker
+cores=1 ram=16 gpu=1 name=e251_w1 -- python3 -u experiments/e251_lstm_panel_fe.py worker
+cores=1 ram=16 gpu=1 name=e251_w2 -- python3 -u experiments/e251_lstm_panel_fe.py worker
+cores=1 ram=16 gpu=1 name=e251_w3 -- python3 -u experiments/e251_lstm_panel_fe.py worker
