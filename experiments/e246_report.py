@@ -37,6 +37,10 @@ from experiments import e251_lstm_panel_fe as E251  # noqa: E402  (no patching a
 VARIANTS += [E251.tag_of(l, a) for a in E251.REPORTED for l in E.LOSSES]
 LABEL.update({E251.tag_of(l, a): f"LSTM panel+{'FE' if a == 'panelfe' else 'emb'} / {l.upper()}"
               for a in E251.REPORTED for l in E.LOSSES})
+# Grouped cumulative-payout page: (group label, colour, tag prefix); loss shown by line style.
+GROUPS = [('LSTM panel+FE', 'tab:blue', 'lstm_panelfe_'), ('LSTM panel+emb', 'tab:orange', 'lstm_panelemb_'),
+          ('LSTM per-asset', 'tab:green', 'lstm_asset_')]
+LOSS_STYLE = {'mse': '-', 'corr': '--', 'payout': '-.'}
 _e246_units = E.units
 E.units = lambda: _e246_units() + E251.units(E251.REPORTED)
 # Overridable by a study that reuses this report (E248 does).
@@ -241,6 +245,29 @@ def perf():
         ax.grid(alpha=0.3)
         pdf.savefig(fig)
         plt.close(fig)
+        # Same curves, coloured by model group (loss = line style); plain panel LSTM left out by request.
+        grouped = [(g, c, [t for t in table['tag'] if t.startswith(p)]) for g, c, p in GROUPS]
+        if sum(bool(m) for _, _, m in grouped) > 1:
+            fig, ax = plt.subplots(figsize=(11.7, 7))
+            for g, c, members in grouped:
+                for t in members:
+                    loss = t.rsplit('_', 1)[1]
+                    ax.plot(S[t].index, S[t]['payout'].cumsum(), color=c, ls=LOSS_STYLE[loss], lw=1.6,
+                            label=f'{g} / {loss.upper()}')
+            for t, c in zip(REFS, ('k', 'grey', 'tab:brown')):
+                if t in S:
+                    ax.plot(S[t].index, S[t]['payout'].cumsum(), color=c, ls=(0, (1, 1.5)), lw=1.1, label=LABEL[t])
+            for f in folds[1:]:
+                ax.axvline(pd.Timestamp(f['refit']), color='grey', lw=0.6, ls=':')
+            shade_bears(ax, bears, tw0, tw1)
+            ax.set_xlim(tw0, tw1)
+            ax.set_title('Cumulative payout by model group (colour = group, line style = loss: solid MSE, dashed CORR, '
+                         'dash-dot PAYOUT;\ndotted = references; shaded = BTC-USD bear markets; plain panel LSTM omitted)',
+                         fontsize=10)
+            ax.legend(fontsize=8, ncol=2)
+            ax.grid(alpha=0.3)
+            pdf.savefig(fig)
+            plt.close(fig)
         pv = pf.pivot(index='tag', columns='fold', values='payout').reindex(table['tag'])
         pv.index = [LABEL[t] for t in pv.index]
         pc = pf.pivot(index='tag', columns='fold', values='corr').reindex(table['tag'])
