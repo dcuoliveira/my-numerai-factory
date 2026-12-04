@@ -579,6 +579,30 @@ def score(wait):
     fig.suptitle('Heads compared on every model: A = per-asset own representation, C = per-asset design-C concatenation, '
                  'FE = pooled ridge + asset fixed effects (dotted: per-asset mean, dashed: momentum ridge)')
     fig.savefig(ROOT/'E249_heads_by_model.png', dpi=160); plt.close(fig)
+    # Per-asset heads (A, C) vs panel + asset fixed effects (FE): payout of every model, one box each.
+    fam_of = lambda n: 'TSFM' if n.startswith('tsfm') else ('ROCKET' if n.startswith('rocket') else 'RFF')
+    models_all = [m for _, ms in families for m in ms]
+    box_rows = pd.DataFrame([dict(model=m, family=fam_of(row_of(m, h)), head=h, group='per-asset (A, C)' if h != 'FE' else 'panel + FE',
+                                  payout=table.loc[row_of(m, h), 'payout']) for m in models_all for h in HEADS])
+    groups = ['per-asset (A, C)', 'panel + FE']
+    fig, ax = plt.subplots(figsize=(9, 7), layout='constrained')
+    ax.boxplot([box_rows.loc[box_rows.group == g, 'payout'] for g in groups], positions=[0, 1], widths=.5, showmeans=True,
+               medianprops=dict(color='k'), meanprops=dict(marker='D', markerfacecolor='w', markeredgecolor='k'), whis=(0, 100))
+    marker = {'A': 'o', 'C': 's', 'FE': '^'}; fcol = {'TSFM': '#9467bd', 'RFF': '#1f77b4', 'ROCKET': '#ff7f0e'}
+    jitter = np.random.default_rng(0)
+    for (fam, h), sub in box_rows.groupby(['family', 'head']):
+        x = (0 if h != 'FE' else 1)+jitter.uniform(-.12, .12, len(sub))
+        ax.scatter(x, sub.payout, marker=marker[h], color=fcol[fam], alpha=.8, s=30, label=f'{fam} {h}', zorder=3)
+    for ref, ls in [('asset_mean', ':'), ('momentum_ridge', '--')]:
+        ax.axhline(table.loc[ref, 'payout'], color='k', ls=ls, lw=1, label=meta[ref]['label'])
+    counts = box_rows.group.value_counts()
+    ax.set_xticks([0, 1], [f'{g}\n(n = {counts[g]})' for g in groups]); ax.set_ylabel('payout (mean per date, 297 test dates)')
+    ax.set_title('Payout of every model: per-asset heads vs one panel ridge with asset fixed effects\n(whiskers = min/max, diamond = mean)')
+    ax.grid(axis='y', alpha=.2); ax.legend(fontsize=7, loc='lower right', ncol=2)
+    fig.savefig(ROOT/'E249_box_perasset_vs_fe.png', dpi=160); plt.close(fig)
+    box_rows.to_csv(ROOT/'E249_box_perasset_vs_fe.csv', index=False)
+    box_stats = box_rows.groupby(['group', 'family']).payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index()
+    box_stats = pd.concat([box_rows.groupby('group').payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index().assign(family='all'), box_stats])
     hrows = []
     for fam, models in families:
         for m in models:
@@ -661,7 +685,13 @@ def score(wait):
             'A-C and FE-C: paired NW20 daily-payout delta against the same model\'s head C; FE-mean: against the per-asset historical mean.</p>'
             '<img style="width:100%" src="E249_heads_by_model.png">'
             + heads_table.to_html(index=False, float_format=lambda x: f'{x:.4f}') +
-ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
+'<h2>Per-asset models vs panel + fixed effects</h2><p>Every model\'s test payout, grouped by how it was fitted. '
+            'Per-asset: a separate ridge per coin, alpha tuned per coin on 2024 validation MSE, either on the coin\'s own representation (A) '
+            'or on the design-C concatenation over the training coins (C). Panel + FE: one ridge over all coins with an unpenalised '
+            'intercept per coin, one alpha tuned on pooled 2024 validation MSE. 19 models: 4 TSFMs (recommended H; A and C from E206, FE from E250), '
+            '12 RFF and 3 ROCKET configurations (5-seed means). Points are coloured by family and shaped by head. Reference lines: per-asset historical mean (dotted) '
+            'and momentum ridge (dashed).</p><img style="height:150mm" src="E249_box_perasset_vs_fe.png">'
+            + box_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
             'Rows ordered references, E206 TSFM, RFF, ROCKET, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
             '<h2>Correlation - predictions</h2><p>Each row\'s predictions ranked within date, then correlated over all common test rows '
             '(close to the average within-date Spearman). Full test window. Matrices: E249_corr_payout.csv, E249_corr_predictions.csv.</p>'
