@@ -4,6 +4,7 @@
     python3 experiments/e246_report.py diag    # E246_training_diagnostics.pdf
 """
 import argparse
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -271,6 +272,38 @@ def perf():
                 ax.grid(alpha=0.3)
                 pdf.savefig(fig)
                 plt.close(fig)
+        # Correlations of the models on the no-MSE grouped page (and the references).
+        noms = [t for _, _, p in GROUPS for t in table['tag'] if t.startswith(p) and not t.endswith('_mse')]
+        if len(noms) > 1:
+            cset = noms + [t for t in REFS if t in S]
+            names = [LABEL[t] for t in cset]
+            cpay = pd.DataFrame({LABEL[t]: S[t]['payout'] for t in cset}).corr()
+            rk = base[['date']].assign(**{f'c{i}': preds[t].loc[common].to_numpy() for i, t in enumerate(cset)})
+            rk = rk.groupby('date').rank(pct=True).assign(date=base['date'])
+            cpred = pd.DataFrame(np.eye(len(cset)), index=names, columns=names)
+            for i, j in itertools.combinations(range(len(cset)), 2):
+                v = rk.groupby('date')[[f'c{i}', f'c{j}']].corr().xs(f'c{i}', level=1)[f'c{j}'].mean()
+                cpred.iat[i, j] = cpred.iat[j, i] = v
+            cpay.to_csv(ROOT / 'no_mse_payout_corr.csv')
+            cpred.to_csv(ROOT / 'no_mse_prediction_rank_corr.csv')
+            fig, axs = plt.subplots(1, 2, figsize=(16.5, 8.3), constrained_layout=True)
+            for ax, M, ttl in ((axs[0], cpay, 'Correlation of daily payout'),
+                               (axs[1], cpred, 'Mean within-date rank correlation of predictions')):
+                im = ax.imshow(M.to_numpy(float), cmap='RdBu_r', vmin=-1, vmax=1)
+                ax.set_xticks(range(len(M)))
+                ax.set_xticklabels(M.columns, rotation=45, ha='right', fontsize=8)
+                ax.set_yticks(range(len(M)))
+                ax.set_yticklabels(M.index if ax is axs[0] else [], fontsize=8)
+                for i in range(len(M)):
+                    for j in range(len(M)):
+                        ax.text(j, i, f'{M.iat[i, j]:.2f}', ha='center', va='center', fontsize=8)
+                ax.set_title(ttl, fontsize=10)
+            fig.colorbar(im, ax=axs, shrink=0.7)
+            fig.suptitle('Models on the grouped plot without MSE-trained LSTMs, plus references (common covered sample, '
+                         f'{len(S[cset[0]])} dates)')
+            pdf.savefig(fig)
+            plt.close(fig)
+            print('payout corr\n', cpay.round(2).to_string(), '\nprediction rank corr\n', cpred.round(2).to_string())
         pv = pf.pivot(index='tag', columns='fold', values='payout').reindex(table['tag'])
         pv.index = [LABEL[t] for t in pv.index]
         pc = pf.pivot(index='tag', columns='fold', values='corr').reindex(table['tag'])
