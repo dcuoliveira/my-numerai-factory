@@ -496,6 +496,8 @@ def score():
             + '<p>Historical comparison on a test window already inspected by E206/E245; pretrained checkpoints may overlap the history. '
               'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p>'
             + ((ROOT/'ensembles'/'E253_section.html').read_text() if (ROOT/'ensembles'/'E253_section.html').exists() else '')  # E253 add-on
+            + ''.join((ROOT/sub/f'{e}_section.html').read_text() for sub, e in [('panel_fe', 'E254'), ('random_features', 'E255')]
+                      if (ROOT/sub/f'{e}_section.html').exists())  # E254 / E255 add-ons
             + '</body></html>')
     page = ROOT/'E247_v20_tsfm_norms.html'; page.write_text(html)
     r = subprocess.run(['ssh', '-o', 'BatchMode=yes', 'lovelace', f'cd {REPO} && {E.PYTHON} -m src.analysis.html_pdf {page}'],

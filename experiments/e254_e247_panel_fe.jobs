@@ -1,0 +1,5 @@
+# E254: claim-based panel FE fit workers (each takes unclaimed configs; distinct orders spread the start)
+cores=2 ram=24 name=e254_fit_0 -- python3 -u experiments/e254_e247_panel_fe.py fitloop --order t0,chronos2,timestral,tabpfnts
+cores=2 ram=24 name=e254_fit_1 -- python3 -u experiments/e254_e247_panel_fe.py fitloop --order chronos2,timestral,tabpfnts,t0
+cores=2 ram=24 name=e254_fit_2 -- python3 -u experiments/e254_e247_panel_fe.py fitloop --order timestral,tabpfnts,t0,chronos2
+cores=2 ram=24 name=e254_fit_3 -- python3 -u experiments/e254_e247_panel_fe.py fitloop --order tabpfnts,t0,chronos2,timestral
