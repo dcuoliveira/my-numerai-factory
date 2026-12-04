@@ -89,7 +89,7 @@ def main():
     pay = .1*corr+mmc
 
     # reproduction gates against E247's stored daily payouts
-    ref = pd.read_csv(ROOT/'E247_daily_payout.csv', index_col='date', parse_dates=['date'])
+    ref = pd.read_csv(ROOT/f'{getattr(M, "STUDY", "E247")}_daily_payout.csv', index_col='date', parse_dates=['date'])
     pay.index = pd.DatetimeIndex(pay.index); corr.index = mmc.index = pay.index
     assert pay.index.equals(ref.index), (len(pay.index), len(ref.index))
     j_fr = combos.index((names.index(FR),))
@@ -126,6 +126,25 @@ def main():
     sel = pd.DataFrame(sel)
     rho = float(t[['pay_h1', 'pay_h2']].rank().corr().iloc[0, 1])
     by_k = t.groupby('k').head(1).sort_values('k')
+
+    # E256 (forward window): the blends as ranked on E247's window, read forward -- E253's pick fixed in advance
+    prior_html = ''
+    if getattr(M, 'VARIANT', ''):
+        prev = pd.read_csv(M.E247_ROOT/'ensembles'/'E253_ensembles.csv')[['ensemble', 'payout']].rename(columns={'payout': 'payout E247'})
+        both = t.merge(prev, on='ensemble', how='left', validate='1:1')
+        both['rank fwd'] = both.payout.rank(ascending=False, method='min').astype(int)
+        both['rank E247'] = both['payout E247'].rank(ascending=False, method='min').astype(int)
+        rho_prior = float(both[['payout', 'payout E247']].corr(method='spearman').iloc[0, 1])
+        fixed = []
+        for _, r in both.sort_values('rank E247').head(5).iterrows():
+            d, tt = newey_west((pay[r['col']]-pay[j_fr]).to_numpy(), lag=20)
+            fixed.append({'ensemble': r.ensemble, 'rank E247': int(r['rank E247']), 'payout E247': r['payout E247'], 'payout fwd': r.payout,
+                          'rank fwd': f"{int(r['rank fwd'])} / {len(both)}", 'dpay vs FR fwd': d, 't': tt})
+        both.drop(columns='col').to_csv(OUT/'E253_forward_vs_E247.csv', index=False)
+        prior_html = ('<h2>Blends chosen on E247\'s window, read on the forward window</h2>'
+                      f'<p>The five best blends on E247\'s 2025-01-01..2026-02-19 window (E253\'s pick first), fixed before these dates were '
+                      f'scored. Spearman correlation of payout across all 511 blends, E247 window vs forward window: {rho_prior:+.2f}.</p>'
+                      + pd.DataFrame(fixed).to_html(index=False, float_format=lambda v: f'{v:.5f}'))
 
     # plots
     fig, ax = plt.subplots(figsize=(11, 6), layout='constrained')
@@ -166,7 +185,8 @@ def main():
             f'{describe(BEARS, pay.index[0], pay.index[-1])}.</p>'
             f'<p><b>Counts.</b> {n_beat} of 502 multi-element blends pay more than their best member, {n_t2} of them at t ≥ 2; '
             f'{n_fr2} of 510 rows beat the feature ridge at t ≥ 2.</p>'
-            '<h2>Top 25 blends by payout</h2>' + tab(t.head(25), cols)
+            + prior_html
+            + '<h2>Top 25 blends by payout</h2>' + tab(t.head(25), cols)
             + '<h2>Best blend of each size</h2>' + tab(by_k, cols)
             + '<h2>Singletons</h2>' + tab(t[t.k.eq(1)], cols)
             + '<img src="ensembles/E253_payout_by_size.png" style="width:75%"><img src="ensembles/E253_cumulative_best_by_size.png">'

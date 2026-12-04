@@ -40,12 +40,25 @@ class Panel(R.Panel):
         assert len(self.features) == 22
         self.y = p[TARGET].to_numpy(float)
         self.covered = p.covered.to_numpy(bool)
-        self.common = np.load(M.SCR/'common_rows.npy')
+        self.common = common_rows(len(p))
         assert not (self.common & ~self.covered).any()
         self.cov_idx = np.flatnonzero(self.covered)
         self.pos = np.full(len(p), -1); self.pos[self.cov_idx] = np.arange(len(self.cov_idx))
         self.assets = p.ucid.to_numpy(); self.steps = p.step.to_numpy()
         self.n_steps = int(self.steps.max())+1
+
+
+def common_rows(n):
+    """E247's common training rows. Under E247_VARIANT=e256 the merged file may not exist yet while TSFM states
+    are still being extracted; E255 only reads common rows on train / validation / final-fit dates (all before the
+    fence, where E256's common rows are E247's -- e256_forward.merge asserts it), so E247's file padded with False
+    for the forward rows is the same input."""
+    path = M.SCR/'common_rows.npy'
+    if path.exists():
+        return np.load(path)
+    assert getattr(M, 'VARIANT', '') == 'e256', path
+    old = np.load(M.E247_ROOT/'cache'/'common_rows.npy')
+    return np.r_[old, np.zeros(n-len(old), bool)]
 
 
 def rff(P, cfg, seed):

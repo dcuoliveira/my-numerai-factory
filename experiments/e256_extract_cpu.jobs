@@ -1,0 +1,5 @@
+# E256: CPU helpers for the slow TabPFN-TS forward extraction (same per-asset claim protocol as the GPU workers)
+cores=8 ram=24 name=e256_cpu_tabpfnts_v20_a -- bash experiments/e256_extract.sh cpu tabpfnts
+cores=8 ram=24 name=e256_cpu_tabpfnts_v20_b -- bash experiments/e256_extract.sh cpu tabpfnts
+cores=8 ram=24 name=e256_cpu_tabpfnts_m3_a -- bash experiments/e256_extract_m3.sh cpu tabpfnts
+cores=8 ram=24 name=e256_cpu_tabpfnts_m3_b -- bash experiments/e256_extract_m3.sh cpu tabpfnts
