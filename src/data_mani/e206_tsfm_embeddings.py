@@ -26,6 +26,7 @@ ROOT = Path(os.environ.get('TSFM_EMBED_ROOT', str(REPO/'results/reports/crypto/e
 SCR = Path(os.environ.get('TSFM_EMBED_SCR', '/scratch/danielco/e206_momentum3_tsfm'))
 TARGET = os.environ.get('TSFM_EMBED_TARGET', 'target_binned_return_20')
 CTX, MINIMUM, WALL = 256, 32, int(os.environ.get('TSFM_EMBED_WALL', '35'))
+ORIGIN_FROM = np.datetime64(os.environ['TSFM_EMBED_ORIGIN_FROM'], 'D') if os.environ.get('TSFM_EMBED_ORIGIN_FROM') else None
 CHECKPOINTS = {
     'timestral': ('mistralai/Timestral-209M', '9874d252ab0aae16f7f7c999f98f98d6ad7d8365'),
     't0': ('theforecastingcompany/t0-gamma', 'fef67abad3eed4f227c7b536a6e8ee4e9ab1080d'),
@@ -203,6 +204,8 @@ def run(model, device, smoke=False):
             x[positions] = frame[features].to_numpy(np.float32)
             rows = frame.row.to_numpy()
             keep = [(int(pos), int(row)) for pos, row, covered in zip(positions, rows, frame.covered) if covered and inputs(y, x, grid, int(pos)) is not None]
+            if ORIGIN_FROM is not None:                     # forward-extension runs (E256): only origins on/after it
+                keep = [(s, r) for s, r in keep if grid[s] >= ORIGIN_FROM]
             if not keep:
                 with open(dest.with_suffix('.tmp.npz'), 'wb') as f:
                     np.savez_compressed(f, rows=np.array([], np.int64), states=np.empty((0, ext.dim), np.float16))

@@ -49,6 +49,34 @@ DESIGN = 'C'
 RECOMMENDED = {'chronos2': 'rolling', 't0': 'rolling', 'tabpfnts': 'asset', 'timestral': 'robust'}
 E206_ROOT = E.ROOT                                               # read-only, comparison rows only
 
+# E256: the same study on refreshed v2.0, scored on the FORWARD window only. With E247_VARIANT=e256 every path
+# below moves to E256's own directory, the panel runs through the newest labelled date, and the test split becomes
+# 2026-02-20..2026-11-03 -- dates no E206-family study has scored. Train / validation / final-fit splits, the 35-day
+# wall and every selection rule are E247's, so fits equal E247's and only the predicted dates are new. E253/E254/E255
+# import this module and follow ROOT, so they rerun on the same panel unchanged. Unset = E247 exactly as published.
+VARIANT = os.environ.get('E247_VARIANT', '')
+STUDY = 'E247'
+TEST_LABEL = '2025-01-01..2026-02-19'
+if VARIANT == 'e256':
+    STUDY = 'E256'
+    ROOT = REPO/'results/reports/crypto/e256_v20_tsfm_forward'
+    SCR = ROOT/'cache'
+    SOURCE = REPO/'data/crypto/v2.0-asof-e256'                   # snapshot of refreshed v2.0 taken at registration
+    META = SOURCE/'historical_meta_models.parquet'
+    CUTOFF = pd.Timestamp('2026-11-04')                          # day after the last labelled date in the snapshot
+    FORWARD_FROM = pd.Timestamp('2026-02-20')
+    TEST_LABEL = '2026-02-20..2026-11-03 (forward window)'
+    E247_ROOT = REPO/'results/reports/crypto/e247_v20_tsfm_norms'
+    _split_masks = N.split_masks
+
+    def _forward_split(dates):
+        train, val, final, _ = _split_masks(dates)
+        d = np.asarray(dates, dtype='datetime64[D]')
+        return train, val, final, (d >= np.datetime64(FORWARD_FROM.date())) & (d < np.datetime64(CUTOFF.date()))
+    N.split_masks = _forward_split
+elif VARIANT:
+    raise SystemExit(f'unknown E247_VARIANT {VARIANT!r}')
+
 
 
 def normalized_in_memory(model, norm, phase, window):
@@ -119,13 +147,24 @@ def prepare():
     frame['covered'] = np.isfinite(frame[features]).all(axis=1)
     meta = pd.read_parquet(META).reset_index().rename(columns={'prediction': 'meta_model'})
     frame = frame.merge(meta[['symbol', 'date', 'meta_model']], on=['symbol', 'date'], how='left', validate='1:1')
-    spine = pd.read_parquet(E206_ROOT/'panel.parquet', columns=['ucid', 'date', 'symbol', TARGET])
-    check = frame[['ucid', 'date', 'symbol', TARGET]].merge(spine, on=['ucid', 'date'], how='outer', indicator=True, suffixes=('', '_e206'))
-    assert check._merge.eq('both').all(), 'panel keys differ from the E206 spine'
-    assert check.symbol.eq(check.symbol_e206).all()
-    # Same sort -> same row ids as E206, so E206 forecasts can be scored on this panel by 'row'.
-    assert (spine.ucid.to_numpy() == frame.ucid.to_numpy()).all() and (spine.date.to_numpy() == frame.date.to_numpy()).all()
-    np.testing.assert_array_equal(check[TARGET].to_numpy(), check[TARGET+'_e206'].to_numpy())
+    if VARIANT == 'e256':
+        # Rows before the fence must be E247's rows, in E247's order, with E247's values: then row ids, states,
+        # common rows and fits on them are E247's, and only rows on/after FORWARD_FROM are new.
+        old = pd.read_parquet(E247_ROOT/'panel.parquet', columns=['ucid', 'date', 'symbol', TARGET, 'meta_model']+features)
+        head = frame.iloc[:len(old)]
+        assert (frame.date.iloc[len(old):] >= FORWARD_FROM).all() and (head.date < FORWARD_FROM).all()
+        for c in ['ucid', 'date', 'symbol']:
+            assert (head[c].to_numpy() == old[c].to_numpy()).all(), c
+        for c in [TARGET, 'meta_model']+features:
+            np.testing.assert_array_equal(head[c].to_numpy(float), old[c].to_numpy(float), err_msg=c)
+    else:
+        spine = pd.read_parquet(E206_ROOT/'panel.parquet', columns=['ucid', 'date', 'symbol', TARGET])
+        check = frame[['ucid', 'date', 'symbol', TARGET]].merge(spine, on=['ucid', 'date'], how='outer', indicator=True, suffixes=('', '_e206'))
+        assert check._merge.eq('both').all(), 'panel keys differ from the E206 spine'
+        assert check.symbol.eq(check.symbol_e206).all()
+        # Same sort -> same row ids as E206, so E206 forecasts can be scored on this panel by 'row'.
+        assert (spine.ucid.to_numpy() == frame.ucid.to_numpy()).all() and (spine.date.to_numpy() == frame.date.to_numpy()).all()
+        np.testing.assert_array_equal(check[TARGET].to_numpy(), check[TARGET+'_e206'].to_numpy())
     frame['row'] = np.arange(len(frame))
     dates = np.sort(frame.date.unique()); assets = np.sort(frame.ucid.unique())
     frame['step'] = np.searchsorted(dates, frame.date)
@@ -136,14 +175,15 @@ def prepare():
     E.coverage_reports(frame)
     configs = [dict(id=tag(m, n), model=m, standardization=n, design=DESIGN, run_id='r01') for m in N.MODELS for n in NORMS]
     E.save(ROOT/'grid.json', configs)
-    E.save(ROOT/'PREPARED.json', dict(experiment='E247', dataset='crypto/v2.0-e156-frozen (date < 2026-02-20)',
+    E.save(ROOT/'PREPARED.json', dict(experiment=STUDY, dataset=f'{SOURCE.relative_to(REPO)} (date < {CUTOFF.date()})',
         rows=len(frame), covered_rows=int(frame.covered.sum()), features=features, assets=assets.tolist(), dates=list(map(str, dates)),
         dataset_hash=E.sha(SOURCE/'train.parquet'), meta_hash=E.sha(META), panel_hash=E.sha(ROOT/'panel.parquet'),
         channels='one asset: target_binned_return_20 (through D-35 calendar days) plus the 22 native v2.0 features (through D). '
                  'The extractor manifest string "33 momentum covariates" is inherited from the unchanged E206 extractor and is wrong here: there are 22.',
-        temporal_protocol='E206: train 2020..2023-11-27; validation 2024-01-01..2024-11-27; final fit <=2024-11-27; test 2025-01-01..2026-02-19',
+        temporal_protocol=f'E206: train 2020..2023-11-27; validation 2024-01-01..2024-11-27; final fit <=2024-11-27; test {TEST_LABEL}',
         normalizations=NORMS, design='C only', configurations=len(configs),
-        limitation='Test window already inspected by E206/E245; pretrained checkpoints may overlap history; historical comparison only.'))
+        limitation=('Forward window: never scored by an E206-family study; nothing selected on it; pretrained checkpoints may overlap history.'
+                    if VARIANT else 'Test window already inspected by E206/E245; pretrained checkpoints may overlap history; historical comparison only.')))
     print('PREPARED', len(frame), 'rows,', int(frame.covered.sum()), 'covered,', len(configs), 'configurations', flush=True)
 
 
@@ -352,10 +392,10 @@ def score():
         table.loc[i, ['dpay', 't']] = [m, t]
     table['recommended'] = [RECOMMENDED.get(r.model) == r.standardization for r in table.itertuples()]
     table = table.sort_values('payout', ascending=False, kind='stable').reset_index(drop=True)
-    table.to_csv(ROOT/'E247_summary.csv', index=False); own.to_csv(ROOT/'E247_own_coverage.csv', index=False)
-    daily = pd.DataFrame(pay).loc[:, table.tag]; daily.to_csv(ROOT/'E247_daily_payout.csv', index_label='date')
+    table.to_csv(ROOT/f'{STUDY}_summary.csv', index=False); own.to_csv(ROOT/f'{STUDY}_own_coverage.csv', index=False)
+    daily = pd.DataFrame(pay).loc[:, table.tag]; daily.to_csv(ROOT/f'{STUDY}_daily_payout.csv', index_label='date')
     pivot = table[table.model.ne('feature ridge')].pivot(index='standardization', columns='model', values='payout').reindex(NORMS)
-    pivot.to_csv(ROOT/'E247_payout_by_norm.csv')
+    pivot.to_csv(ROOT/f'{STUDY}_payout_by_norm.csv')
     label = {r.tag: f'{r.model} | {r.standardization}' for r in table.itertuples()}
     colors = {'chronos2': 'tab:blue', 't0': 'tab:orange', 'timestral': 'tab:green', 'tabpfnts': 'tab:purple', 'feature ridge': 'black'}
 
@@ -365,10 +405,10 @@ def score():
         ax.plot(daily.index, daily[r.tag].cumsum(), label=label[r.tag], color='black' if base_row else c, lw=2.6 if base_row else 1.1, ls='--' if base_row else '-')
     t0_, t1_ = pd.Timestamp(daily.index.min()), pd.Timestamp(daily.index.max())
     shade_bears(ax, bears, t0_, t1_)
-    ax.set(title='E247 — TSFM states on v2.0 features, design-C per-asset ridge: cumulative payout (all rows; dashed black = v2.0 feature ridge; shaded = BTC-USD bear markets)',
+    ax.set(title=f'{STUDY} — TSFM states on v2.0 features, design-C per-asset ridge: cumulative payout (all rows; dashed black = v2.0 feature ridge; shaded = BTC-USD bear markets)',
            xlabel='Date', ylabel='Cumulative payout score (0.1 CORR + proxy MMC)')
     ax.grid(alpha=.2); ax.legend(loc='upper center', bbox_to_anchor=(.5, -.07), ncol=5, fontsize=7)
-    fig.savefig(ROOT/'E247_cumulative_all.png', dpi=150); plt.close(fig)
+    fig.savefig(ROOT/f'{STUDY}_cumulative_all.png', dpi=150); plt.close(fig)
 
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), layout='constrained', sharey=True)
     for ax, m in zip(axes.ravel(), N.MODELS):
@@ -379,7 +419,7 @@ def score():
         shade_bears(ax, bears, t0_, t1_)
         ax.set_title(m); ax.grid(alpha=.2); ax.legend(fontsize=8)
     fig.suptitle('Cumulative payout by TSFM, one line per H standardization (shaded = BTC-USD bear markets)')
-    fig.savefig(ROOT/'E247_cumulative_by_model.png', dpi=150); plt.close(fig)
+    fig.savefig(ROOT/f'{STUDY}_cumulative_by_model.png', dpi=150); plt.close(fig)
 
     fig, axes = plt.subplots(2, 4, figsize=(20, 10), layout='constrained', sharey=True)
     for ax, n in zip(axes.ravel(), NORMS):
@@ -392,11 +432,11 @@ def score():
         shade_bears(ax, bears, t0_, t1_)
         ax.set_title(n); ax.grid(alpha=.2); ax.legend(fontsize=7, loc='upper left'); ax.tick_params(axis='x', labelrotation=30, labelsize=7)
     fig.suptitle('Cumulative payout by H standardization, one line per TSFM (legend: mean daily payout; thick = recommended norm; dashed = v2.0 feature ridge; shaded = BTC-USD bear markets)')
-    fig.savefig(ROOT/'E247_cumulative_by_norm.png', dpi=150); plt.close(fig)
+    fig.savefig(ROOT/f'{STUDY}_cumulative_by_norm.png', dpi=150); plt.close(fig)
 
     # one series per standardization: the equal-weight mean of the 4 TSFMs' daily payouts, cumulated
     norm_avg = pd.DataFrame({n: daily[table[table.standardization.eq(n) & table.model.ne('feature ridge')].tag].mean(axis=1) for n in NORMS})
-    norm_avg.to_csv(ROOT/'E247_daily_payout_norm_average.csv', index_label='date')
+    norm_avg.to_csv(ROOT/f'{STUDY}_daily_payout_norm_average.csv', index_label='date')
     fig, ax = plt.subplots(figsize=(15, 8), layout='constrained')
     for c, n in zip(plt.get_cmap('tab10')(np.arange(len(NORMS))), norm_avg.mean().sort_values(ascending=False).index):
         ax.plot(norm_avg.index, norm_avg[n].cumsum(), color=c, lw=1.8, ls=':' if n in N.ROW_NORMS else '-',
@@ -407,11 +447,11 @@ def score():
     ax.set(title='Cumulative payout of the 4-TSFM average, by H standardization (legend: mean daily payout; dotted = per-row norms; shaded = BTC-USD bear markets)',
            xlabel='Date', ylabel='Cumulative payout score (0.1 CORR + proxy MMC)')
     ax.grid(alpha=.2); ax.legend(loc='upper left', fontsize=9)
-    fig.savefig(ROOT/'E247_cumulative_norm_average.png', dpi=150); plt.close(fig)
+    fig.savefig(ROOT/f'{STUDY}_cumulative_norm_average.png', dpi=150); plt.close(fig)
 
     order = list(norm_avg.mean().sort_values(ascending=False).index)
     cm = norm_avg[order].assign(**{'v2.0 feature ridge': daily['v2.0 feature ridge']}).corr()
-    cm.to_csv(ROOT/'E247_norm_average_correlation.csv')
+    cm.to_csv(ROOT/f'{STUDY}_norm_average_correlation.csv')
     fig, ax = plt.subplots(figsize=(9, 7.5), layout='constrained')
     im = ax.imshow(cm.to_numpy(), vmin=-1, vmax=1, cmap='RdBu_r')
     ax.set_xticks(range(len(cm)), cm.columns, rotation=45, ha='right'); ax.set_yticks(range(len(cm)), cm.index)
@@ -420,48 +460,66 @@ def score():
             v = cm.iat[i, j]; ax.text(j, i, f'{v:.2f}', ha='center', va='center', fontsize=9, color='white' if abs(v) > .6 else 'black')
     fig.colorbar(im, ax=ax, shrink=.8)
     ax.set_title('Correlation of DAILY payouts: 4-TSFM average per standardization and the v2.0 feature ridge (same dates)')
-    fig.savefig(ROOT/'E247_norm_average_correlation.png', dpi=150); plt.close(fig)
+    fig.savefig(ROOT/f'{STUDY}_norm_average_correlation.png', dpi=150); plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(14, 12), layout='constrained')
     im = ax.imshow(np.corrcoef(daily.to_numpy().T), vmin=-1, vmax=1, cmap='RdBu_r')
     ax.set_xticks(range(len(table)), [label[t] for t in table.tag], rotation=90, fontsize=7)
     ax.set_yticks(range(len(table)), [label[t] for t in table.tag], fontsize=7)
     fig.colorbar(im, ax=ax); ax.set_title('Correlation of DAILY payouts (same dates)')
-    fig.savefig(ROOT/'E247_payout_correlation.png', dpi=150); plt.close(fig)
+    fig.savefig(ROOT/f'{STUDY}_payout_correlation.png', dpi=150); plt.close(fig)
 
     # Inputs comparison on the intersection with E206's common sample: v2.0 22 covariates (E247) vs E206's
     # 33 momentum covariates, recommended standardization only (no test-window choice of norm).
     cmp_rows, cmp_pay = [], {}
-    e206_common = set(pd.read_parquet(E206_ROOT/'momentum_baseline.parquet').row)
-    e206_grid = json.loads((E206_ROOT/'grid.json').read_text())
+    CMP = E206_ROOT if not VARIANT else ROOT/'momentum3'          # E256: E206's protocol on the forward momentum3 panel
+    have_cmp = (CMP/'COMPLETE.json').exists() if VARIANT else True
+    if not have_cmp:
+        print('momentum3 comparison not ready: section omitted', flush=True)
+    e206_common = set(pd.read_parquet(CMP/'momentum_baseline.parquet').row) if have_cmp else set()
+    e206_grid = json.loads((CMP/'grid.json').read_text()) if have_cmp else []
     for c in e206_grid:
-        e206_common &= set(pd.read_parquet(E206_ROOT/'fits'/c['id']/'predictions.parquet').query('prediction == prediction').row)
+        e206_common &= set(pd.read_parquet(CMP/'fits'/c['id']/'predictions.parquet').query('prediction == prediction').row)
     inter = common & e206_common
-    e206_base = pd.read_parquet(E206_ROOT/'momentum_baseline.parquet')
-    entries = [('E247', m, RECOMMENDED[m], preds.get(tag(m, RECOMMENDED[m]))) for m in N.MODELS]
-    entries += [('E247', 'feature ridge', 'v2.0 22 features', base)]
-    for m in N.MODELS:
-        cid = next(c['id'] for c in e206_grid if c['model'] == m and c['standardization'] == RECOMMENDED[m] and c['design'] == 'C')
-        entries.append(('E206', m, RECOMMENDED[m], pd.read_parquet(E206_ROOT/'fits'/cid/'predictions.parquet')))
-    entries.append(('E206', 'feature ridge', 'momentum3 33 features', e206_base))
+    e206_base = pd.read_parquet(CMP/'momentum_baseline.parquet') if have_cmp else None
+    entries = []
+    if have_cmp:
+        entries = [('E247', m, RECOMMENDED[m], preds.get(tag(m, RECOMMENDED[m]))) for m in N.MODELS]
+        entries += [('E247', 'feature ridge', 'v2.0 22 features', base)]
+        for m in N.MODELS:
+            cid = next(c['id'] for c in e206_grid if c['model'] == m and c['standardization'] == RECOMMENDED[m] and c['design'] == 'C')
+            entries.append(('E206', m, RECOMMENDED[m], pd.read_parquet(CMP/'fits'/cid/'predictions.parquet')))
+        entries.append(('E206', 'feature ridge', 'momentum3 33 features', e206_base))
     for study, m, n, f in entries:
         if f is None:
             continue
         s = daily_scores(f, base, inter); key = f'{study} {m} {n}'
         cmp_pay[key] = s
         cmp_rows.append(dict(row=key, study=study, inputs='v2.0 22' if study == 'E247' else 'momentum3 33', model=m, standardization=n))
-    cdates = sorted(set.intersection(*[set(s.index) for s in cmp_pay.values()]))
+    cdates = sorted(set.intersection(*[set(s.index) for s in cmp_pay.values()])) if cmp_pay else []
     for r in cmp_rows:
         cs = cmp_pay[r['row']].loc[cdates]
         r.update(summarize(cs)); r.update(bear_stats(.1*cs['corr']+cs['mmc'], bear_summary)); r['n'] = len(cdates)
-    cmp = pd.DataFrame(cmp_rows)
+    cmp = pd.DataFrame(cmp_rows, columns=None if cmp_rows else ['row', 'study', 'inputs', 'model', 'standardization', 'payout'])
     for i, r in cmp[cmp.study.eq('E247')].iterrows():
         twin = cmp[(cmp.study == 'E206') & (cmp.model == r.model)].row.iloc[0]
         d = (.1*cmp_pay[r.row].loc[cdates, 'corr']+cmp_pay[r.row].loc[cdates, 'mmc'])-(.1*cmp_pay[twin].loc[cdates, 'corr']+cmp_pay[twin].loc[cdates, 'mmc'])
         cmp.loc[i, ['dpay_vs_E206', 't']] = newey_west(d.to_numpy(), lag=20)
     cmp = cmp.sort_values('payout', ascending=False).reset_index(drop=True)
-    cmp.to_csv(ROOT/'E247_vs_E206_inputs.csv', index=False)
+    cmp.to_csv(ROOT/f'{STUDY}_vs_E206_inputs.csv', index=False)
 
+    fwd_html = ''
+    if VARIANT:
+        prev = pd.read_csv(E247_ROOT/'E247_summary.csv')[['tag', 'payout', 'sharpe.p', 'maxdd.p']]
+        fw = table[['tag', 'model', 'standardization', 'payout', 'sharpe.p', 'maxdd.p']].merge(prev, on='tag', suffixes=('', ' E247'))
+        fw['rank fwd'] = fw.payout.rank(ascending=False).astype(int); fw['rank E247'] = fw['payout E247'].rank(ascending=False).astype(int)
+        rho = fw[['payout', 'payout E247']].corr(method='spearman').iloc[0, 1]
+        fw.to_csv(ROOT/f'{STUDY}_forward_vs_E247.csv', index=False)
+        fwd_html = ('<h2>Forward window against E247\'s window, same fitted models</h2>'
+                    f'<p>Payout on the forward window (this report) next to the same row on E247\'s 2025-01-01..2026-02-19 test window. '
+                    f'Spearman rank correlation of payouts across the {len(fw)} rows: {rho:+.2f}. Fits are identical; only the scored dates differ.</p>'
+                    + fw[['model', 'standardization', 'payout', 'payout E247', 'rank fwd', 'rank E247', 'sharpe.p', 'sharpe.p E247', 'maxdd.p', 'maxdd.p E247']]
+                    .to_html(index=False, float_format=lambda v: f'{v:.5f}'))
     cols = ['model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'bear p.sharpe', 'maxdd.p', 'bear dd(pay)', 'calmar', 'burn(d)', 'rank_ic', 'dpay', 't', 'n']
     fmt = {c: (lambda x: f'{x:.5f}' if isinstance(x, float) and np.isfinite(x) else ('' if isinstance(x, float) else str(x))) for c in cols+['dpay_vs_E206']}
     best = table[table.model.ne('feature ridge')].groupby('model').head(1)
@@ -473,7 +531,7 @@ def score():
             'The pre-head state at each origin is H. Each of the eight H standardizations is applied, standardized H is concatenated over the fixed '
             'training-asset vocabulary (design C), and one ridge per predicted asset is fitted (alpha from 33 values on 2024 validation MSE, '
             'rolling window chosen on validation, fresh final fit). Per-asset forecasts are re-assembled into one cross-section per date and scored. '
-            f'Test 2025-01-01..2026-02-19; every row is on the same {len(common):,} asset-dates / {len(dates)} dates where all rows predict. '
+            f'Test {TEST_LABEL}; every row is on the same {len(common):,} asset-dates / {len(dates)} dates where all rows predict. '
             'Payout = 0.1 CORR + historical-meta proxy MMC; sharpe.p = mean / population sd of daily payout; maxdd.p = deepest fall of cumulative payout; '
             'burn(d) = days with negative payout. dpay / t: paired Newey-West (lag 20) daily-payout delta vs the v2.0 feature ridge '
             '(per-asset ridge on the same 22 features, same training rows). '
@@ -489,20 +547,26 @@ def score():
             + '<img src="E247_cumulative_norm_average.png">'
             + f'<p>Pearson correlation of the same daily payout series, over the {len(dates)} common dates (ordered by mean payout).</p><img style="width:70%" src="E247_norm_average_correlation.png">'
             + '<h2>Daily-payout correlation</h2><img style="width:88%" src="E247_payout_correlation.png">'
-            + '<h2>Same models, other inputs: v2.0 22 vs E206 momentum3 33 covariates</h2>'
+            + fwd_html
+            + ('' if not have_cmp else '<h2>Same models, other inputs: v2.0 22 vs E206 momentum3 33 covariates</h2>'
             f'<p>Recommended standardization only (Chronos-2/t0 rolling, TabPFN-TS asset, Timestral robust), so no row picks its norm on the test window. '
             f'Intersection of both studies\' common samples: {len(inter):,} asset-dates, {len(cdates)} dates. dpay_vs_E206 / t: paired NW20 delta vs the same TSFM on momentum3.</p>'
             + cmp[['study', 'inputs', 'model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'bear p.sharpe', 'maxdd.p', 'bear dd(pay)', 'dpay_vs_E206', 't', 'n']].to_html(index=False, formatters=fmt, na_rep='')
-            + '<p>Historical comparison on a test window already inspected by E206/E245; pretrained checkpoints may overlap the history. '
-              'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p>'
+            + ('<p>Historical comparison on a test window already inspected by E206/E245; pretrained checkpoints may overlap the history. '
+               'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p>'
+               if not VARIANT else '<p>Forward window: no E206-family study has scored these dates and nothing in this report was selected on '
+               'them. Pretrained checkpoints may overlap the history. No live or investment-return claim.</p>'))
             + ((ROOT/'ensembles'/'E253_section.html').read_text() if (ROOT/'ensembles'/'E253_section.html').exists() else '')  # E253 add-on
             + ''.join((ROOT/sub/f'{e}_section.html').read_text() for sub, e in [('panel_fe', 'E254'), ('random_features', 'E255')]
                       if (ROOT/sub/f'{e}_section.html').exists())  # E254 / E255 add-ons
             + '</body></html>')
-    page = ROOT/'E247_v20_tsfm_norms.html'; page.write_text(html)
+    if VARIANT:
+        html = (html.replace('src="E247_', f'src="{STUDY}_').replace('<h1>E247 — frozen TSFM states on the original v2.0 features',
+                f'<h1>{STUDY} — E247 on refreshed v2.0, forward window: frozen TSFM states on the original v2.0 features'))
+    page = ROOT/('E247_v20_tsfm_norms.html' if not VARIANT else f'{STUDY}_v20_tsfm_forward.html'); page.write_text(html)
     r = subprocess.run(['ssh', '-o', 'BatchMode=yes', 'lovelace', f'cd {REPO} && {E.PYTHON} -m src.analysis.html_pdf {page}'],
                        capture_output=True, text=True, timeout=900)
-    E.save(ROOT/'COMPLETE.json', dict(experiment='E247', status='success' if r.returncode == 0 else 'pdf_failed', rows=len(table), dates=len(dates),
+    E.save(ROOT/'COMPLETE.json', dict(experiment=STUDY, status='success' if r.returncode == 0 else 'pdf_failed', rows=len(table), dates=len(dates),
            common_rows=len(common), excluded=excluded, report=str(page.with_suffix('.pdf')), stderr=r.stderr[-2000:], time=time.time()))
     print(table[cols].to_string(index=False)); print(cmp.to_string(index=False))
 

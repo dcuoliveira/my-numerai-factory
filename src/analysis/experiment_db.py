@@ -4403,6 +4403,14 @@ STUDIES["E255"] = {
 }
 
 
+STUDIES["E256"] = {
+ "title":"E247 family on refreshed v2.0, forward window 2026-02-20..2026-11-03: TSFM x norm (C), E253 ensembles, E254 panel FE, E255 RFF/ROCKET, momentum3 comparison",
+ "idea":"User asks to update the data so all models see it, add a cron routine that keeps it updated, then run the full models x datasets of E247_v20_tsfm_norms.pdf on the new data. Data: src.data_mani.refresh_crypto_data (cron on deepsix 10:50 local / 13:50 UTC) keeps data/crypto/v2.0/{train,historical_meta_models}.parquet current (meta had stopped at 2026-08-06); snapshot data/crypto/v2.0-asof-e256 (train to 2026-11-03, meta to 2026-12-02), equal to v2.0-e156-frozen on every pre-fence key. Study: experiments/e247_v20_tsfm_norms.py with E247_VARIANT=e256 -- same rows/ids before the fence, same train/validation/final-fit splits, 35-day wall and selection rules, so fits equal E247's; test = forward window 2026-02-20..2026-11-03 (183 dates, 54,900 rows), never scored by an E206-family study. TSFM states: E247's reused for pre-fence rows; new origins from 2026-02-02 extracted (src.data_mani.e206_tsfm_embeddings with TSFM_EMBED_ORIGIN_FROM), 2026-02-02..02-19 overlap is the parity check against E247's stored states. Rows: 4 TSFM x 8 norms design-C per-asset ridge + v2.0 feature ridge (33), E253 511 rank blends, E254 panel+FE ridge (33), E255 RFF/ROCKET 15 configs x 5 seeds x heads C/A/FE (225) + asset-mean reference, and the momentum3 comparison (E206 recommended-norm design-C rows + momentum feature ridge) on a forward momentum3 panel built with the E216/JACI E205 feature functions. GPU extraction on deepfour cuda:1 + deepfive cuda:0; CPU fits via src.cluster. OUTSIDE results/metrics: results/reports/crypto/e256_v20_tsfm_forward/ (PDF E256_v20_tsfm_forward.pdf).",
+ "runner":"experiments/e247_v20_tsfm_norms.py (E247_VARIANT=e256)","prefix":"e256_","scout_prefix":None,
+ "models":["chronos2","t0","timestral","tabpfnts","ridge","rff","rocket"],"expected_arms":33,"artifact_root":"results/reports/crypto/e256_v20_tsfm_forward",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

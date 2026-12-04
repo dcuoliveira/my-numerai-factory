@@ -3180,3 +3180,31 @@ That is 225 fits. Predictions are averaged over seeds, giving 45 rows. A per-ass
 - **Width is irrelevant.** D 256 → 4096 changes RFF payout by under 0.002 in every kernel and head.
 - **Design C is the worst head for random features**, the reverse of the TSFM ranking. Concatenating 297 × D random features across the asset universe gives the per-asset dual ridge noise to fit.
 - **Asset mean.** The per-asset historical mean beats every row (t from −0.5 for t0 rolling FE to −5 for ROCKET C). FE rows' daily payout correlates 0.73–0.89 with it. Most of what the panel head adds on this window is the asset fixed effect itself, not the representation. That carries over to E254.
+
+### E256: E247 family on refreshed v2.0, scored on the forward window 2026-02-20..2026-11-03 (registered 2026-12-04)
+
+**Request.** "Update the data first so all other models are able to see it. Set up a routine in the cron to continuously update it. Then run the full models x datasets of E247_v20_tsfm_norms.pdf on the new data."
+
+**Data refresh.** `python3 -m src.data_mani.refresh_crypto_data` keeps `data/crypto/v2.0/train.parquet` and `historical_meta_models.parquet` current, with validation before install:
+- it refuses a shorter file or rewritten history;
+- installs are atomic;
+- status goes to `data/crypto/v2.0/REFRESH.json` and `logs/data_refresh/`.
+
+The round was already refreshing train (labels to 2026-11-03), but it saved the meta model only to `data/crypto/live/`, so the research copy had stopped at 2026-08-06. Numerai serves the meta file only while a round is open, so the round's copy is the fallback. Cron: deepsix, `50 10 * * *` (10:50 local, 13:50 UTC), via `src/data_mani/cron_refresh_crypto_data.sh`. Derived `v2.0-*` datasets stay snapshots.
+
+**Design.** `experiments/e247_v20_tsfm_norms.py` with `E247_VARIANT=e256`, on the snapshot `data/crypto/v2.0-asof-e256` (sha256 train 801e83d8..., meta 063ad2de...).
+- Rows before the fence equal E247's, in E247's order (checked feature by feature, plus target and meta). So row ids, common rows, splits and fitted models are E247's.
+- The test split is the forward window: 183 dates, 54,900 rows (53,511 covered), meta on every row. No E206-family study has scored it, and nothing is selected on it.
+- TSFM states: E247's are reused before the fence. New origins from 2026-02-02 are extracted by the unchanged extractor (new env `TSFM_EMBED_ORIGIN_FROM`). The 2026-02-02..02-19 overlap is a parity check against E247's stored float16 states.
+- The rows re-scored on the forward window:
+  - the 32 TSFM × norm rows plus the v2.0 feature ridge;
+  - E253's 511 blends, with E253's pick evaluated as fixed in advance;
+  - E254's 33 panel + FE fits;
+  - E255's 225 RFF/ROCKET fits plus the asset-mean reference;
+  - the momentum3 comparison: E206's recommended-norm design-C rows plus the momentum feature ridge, on a forward momentum3 panel built with the E216/JACI E205 feature functions.
+
+A forward-vs-E247 table puts each row's payout on both windows side by side.
+
+**Launch.** GPU extraction: `results/reports/crypto/e256_v20_tsfm_forward/` workers on deepfour cuda:1 and deepfive cuda:0 (`systemd-run --user`, units `nmr-e256_extract_*`). CPU fits via `src.cluster`.
+
+**Outputs.** `results/reports/crypto/e256_v20_tsfm_forward/`, PDF `E256_v20_tsfm_forward.pdf`.
