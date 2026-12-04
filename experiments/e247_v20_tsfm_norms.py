@@ -394,6 +394,21 @@ def score():
     fig.suptitle('Cumulative payout by H standardization, one line per TSFM (legend: mean daily payout; thick = recommended norm; dashed = v2.0 feature ridge; shaded = BTC-USD bear markets)')
     fig.savefig(ROOT/'E247_cumulative_by_norm.png', dpi=150); plt.close(fig)
 
+    # one series per standardization: the equal-weight mean of the 4 TSFMs' daily payouts, cumulated
+    norm_avg = pd.DataFrame({n: daily[table[table.standardization.eq(n) & table.model.ne('feature ridge')].tag].mean(axis=1) for n in NORMS})
+    norm_avg.to_csv(ROOT/'E247_daily_payout_norm_average.csv', index_label='date')
+    fig, ax = plt.subplots(figsize=(15, 8), layout='constrained')
+    for c, n in zip(plt.get_cmap('tab10')(np.arange(len(NORMS))), norm_avg.mean().sort_values(ascending=False).index):
+        ax.plot(norm_avg.index, norm_avg[n].cumsum(), color=c, lw=1.8, ls=':' if n in N.ROW_NORMS else '-',
+                label=f'{n} {norm_avg[n].mean():.4f}')
+    ax.plot(daily.index, daily['v2.0 feature ridge'].cumsum(), color='black', ls='--', lw=2.2,
+            label=f"v2.0 feature ridge {daily['v2.0 feature ridge'].mean():.4f}")
+    shade_bears(ax, bears, t0_, t1_)
+    ax.set(title='Cumulative payout of the 4-TSFM average, by H standardization (legend: mean daily payout; dotted = per-row norms; shaded = BTC-USD bear markets)',
+           xlabel='Date', ylabel='Cumulative payout score (0.1 CORR + proxy MMC)')
+    ax.grid(alpha=.2); ax.legend(loc='upper left', fontsize=9)
+    fig.savefig(ROOT/'E247_cumulative_norm_average.png', dpi=150); plt.close(fig)
+
     fig, ax = plt.subplots(figsize=(14, 12), layout='constrained')
     im = ax.imshow(np.corrcoef(daily.to_numpy().T), vmin=-1, vmax=1, cmap='RdBu_r')
     ax.set_xticks(range(len(table)), [label[t] for t in table.tag], rotation=90, fontsize=7)
@@ -457,6 +472,8 @@ def score():
             + '<h2>Best standardization per TSFM</h2>'+best[cols].to_html(index=False, formatters=fmt, na_rep='')
             + '<h2>All rows, by payout</h2>'+table[cols].to_html(index=False, formatters=fmt, na_rep='')
             + '<h2>Cumulative payout</h2><img src="E247_cumulative_all.png"><img src="E247_cumulative_by_model.png"><img src="E247_cumulative_by_norm.png">'
+            + '<p>Average by standardization: for each standardization, the daily payouts of Chronos-2, t0, Timestral and TabPFN-TS are averaged with equal weight (an average of the four payout series, not a prediction-level blend), then cumulated.</p>'
+            + '<img src="E247_cumulative_norm_average.png">'
             + '<h2>Daily-payout correlation</h2><img style="width:88%" src="E247_payout_correlation.png">'
             + '<h2>Same models, other inputs: v2.0 22 vs E206 momentum3 33 covariates</h2>'
             f'<p>Recommended standardization only (Chronos-2/t0 rolling, TabPFN-TS asset, Timestral robust), so no row picks its norm on the test window. '
