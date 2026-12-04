@@ -4419,6 +4419,14 @@ STUDIES["E251"] = {
 }
 
 
+STUDIES["E252"] = {
+ "title":"LightGBM, TabNet and MLP tuned from scratch on momentum3 TSFM and RFF representations, per asset and FE",
+ "idea":"User asks to run lgbm, tabnet and mlp tuned from scratch on the momentum3 representations of the TSFMs and RFFs, per asset and FE but no pooled model alone, plus mlp with asset embeddings, and add the results to the E249 report. Representations: E206's cached normalized H for chronos2/t0 (rolling), timestral (robust), tabpfnts (asset) at the window E206 chose for design C; E249 RFF rbf and laplace, bandwidth x1, D=1024, seed 0. Heads: A = one model per asset (E206 eligibility), one shared configuration chosen on the equal-weight mean of per-asset 2024 validation MSE, per-asset early-stopping point carried to the refit; FE = pooled model on within-asset demeaned X and y, prediction = asset label mean + f(x - asset feature mean); EMB (mlp only) = pooled MLP + learned asset embedding. Random search from a fixed grid (lgb 8/8, tabnet 4/6, mlp 8/10/10 configurations for A/FE/EMB), early stopping on 2024 validation, refit on E206 final_fit common rows. 6 representations x 7 model-heads = 42 fits. Scored on E206's 40,652 common test rows by E249's scorer. Development-only, test window already inspected. Writes OUTSIDE results/metrics: results/reports/crypto/e252_nonlinear_heads/ (fits/, smoke/).",
+ "runner":"experiments/e252_nonlinear_heads.py","prefix":"e252_","scout_prefix":None,
+ "models":["lgb","tabnet","mlp","mlp_emb"],"expected_arms":42,"artifact_root":"results/reports/crypto/e252_nonlinear_heads",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

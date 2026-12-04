@@ -3266,3 +3266,27 @@ The top blends also get paired NW20 deltas against the per-asset mean and agains
 - **The split-half check reverses the screen.** On the first 148 dates the best blend was momentum ridge + RFF laplace bw1 D256 A + ROCKET D256 A (H1 0.108), and the best single row was the momentum ridge (H1 0.101). On the last 149 dates they pay 0.048 and 0.037, while the per-asset mean, never chosen on H1 (0.075), pays 0.081. Chosen blend minus chosen single: +0.0106 (t +1.51). Chosen blend minus mean: -0.0327 (t -4.45). Picking by recent payout chases the momentum regime and then loses.
 - **TSFM blends hurt.** TSFM FE (4) pays 0.0650 and TSFM A + FE (8) pays 0.0634, both below the mean (t -1.9 and -2.1). Adding the mean to the TSFM FE rows still leaves 0.0683 (t -1.85).
 - Verdict: no ensemble improves on the per-asset mean. Equal-weighting everything is the only blend that ties it.
+
+### E252: LightGBM, TabNet and MLP tuned from scratch on momentum3 TSFM and RFF representations, per asset and FE (registered 2026-12-04)
+
+User: "run lgbm, tabnet and mlp tuned from scratch on the momentum dataset representations of TSFMs and RFFs, both per asset and FE but no panel alone. for the mlp also try mlp+asset embeddings. run this and add results to the report".
+
+Representations, all frozen:
+- E206's cached normalized H for chronos2 rolling, t0 rolling, timestral robust and tabpfnts asset, at the window E206 chose for design C. These are the states behind the E249/E250 TSFM rows.
+- E249's RFF of the 33 bins, rbf and laplace, bandwidth multiple 1, D = 1024, seed 0. These are the well-scaled controls, at a width comparable to the states.
+
+Heads (no pooled model without asset effects):
+- A: one model per asset on its own rows, with E206 eligibility (>= 60 fit rows, >= 20 validation targets). One configuration is shared by all assets, chosen on the equal-weight mean of per-asset 2024 validation MSE (E206's rule). Each asset keeps its own early-stopping point for the refit.
+- FE: one pooled model on within-asset demeaned features and labels, using fit-row asset means. Prediction = asset label mean + f(x - asset feature mean), the nonlinear counterpart of E249's FE ridge.
+- EMB, MLP only: one pooled MLP on standardized features plus a learned asset embedding (padding index for unseen assets).
+
+Search: random draws from a fixed grid, with early stopping on 2024 validation (E206 splits, 35-day wall).
+- LightGBM: 8 configurations for A, 8 for FE.
+- TabNet (pytorch-tabnet 4.1): 4 for A, 6 for FE.
+- MLP (torch, AdamW, MSE): 8 for A, 10 for FE, 10 for EMB.
+
+The lowest validation MSE wins. That configuration is refitted on E206's final_fit common rows for the selected rounds or epochs, then predicts the test rows. In total 6 representations x 7 model-heads = 42 fits. LightGBM runs on CPU, and TabNet and MLP on GPU where available.
+
+Scoring: E249's scorer on E206's 40,652 common test rows and 297 dates. The rows are added to `E249_rff_momentum3.pdf` against the E249/E250 ridge heads and the per-asset mean.
+
+Runner `experiments/e252_nonlinear_heads.py --rep <rep> --model <lgb|tabnet|mlp> [--head ...] [--device cuda]`. Output `results/reports/crypto/e252_nonlinear_heads/fits/<rep>_<model>_<head>/`. Logs `logs/cluster/e252_*.out`.
