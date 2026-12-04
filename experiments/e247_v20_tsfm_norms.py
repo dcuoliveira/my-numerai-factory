@@ -409,6 +409,19 @@ def score():
     ax.grid(alpha=.2); ax.legend(loc='upper left', fontsize=9)
     fig.savefig(ROOT/'E247_cumulative_norm_average.png', dpi=150); plt.close(fig)
 
+    order = list(norm_avg.mean().sort_values(ascending=False).index)
+    cm = norm_avg[order].assign(**{'v2.0 feature ridge': daily['v2.0 feature ridge']}).corr()
+    cm.to_csv(ROOT/'E247_norm_average_correlation.csv')
+    fig, ax = plt.subplots(figsize=(9, 7.5), layout='constrained')
+    im = ax.imshow(cm.to_numpy(), vmin=-1, vmax=1, cmap='RdBu_r')
+    ax.set_xticks(range(len(cm)), cm.columns, rotation=45, ha='right'); ax.set_yticks(range(len(cm)), cm.index)
+    for i in range(len(cm)):
+        for j in range(len(cm)):
+            v = cm.iat[i, j]; ax.text(j, i, f'{v:.2f}', ha='center', va='center', fontsize=9, color='white' if abs(v) > .6 else 'black')
+    fig.colorbar(im, ax=ax, shrink=.8)
+    ax.set_title('Correlation of DAILY payouts: 4-TSFM average per standardization and the v2.0 feature ridge (same dates)')
+    fig.savefig(ROOT/'E247_norm_average_correlation.png', dpi=150); plt.close(fig)
+
     fig, ax = plt.subplots(figsize=(14, 12), layout='constrained')
     im = ax.imshow(np.corrcoef(daily.to_numpy().T), vmin=-1, vmax=1, cmap='RdBu_r')
     ax.set_xticks(range(len(table)), [label[t] for t in table.tag], rotation=90, fontsize=7)
@@ -474,6 +487,7 @@ def score():
             + '<h2>Cumulative payout</h2><img src="E247_cumulative_all.png"><img src="E247_cumulative_by_model.png"><img src="E247_cumulative_by_norm.png">'
             + '<p>Average by standardization: for each standardization, the daily payouts of Chronos-2, t0, Timestral and TabPFN-TS are averaged with equal weight (an average of the four payout series, not a prediction-level blend), then cumulated.</p>'
             + '<img src="E247_cumulative_norm_average.png">'
+            + f'<p>Pearson correlation of the same daily payout series, over the {len(dates)} common dates (ordered by mean payout).</p><img style="width:70%" src="E247_norm_average_correlation.png">'
             + '<h2>Daily-payout correlation</h2><img style="width:88%" src="E247_payout_correlation.png">'
             + '<h2>Same models, other inputs: v2.0 22 vs E206 momentum3 33 covariates</h2>'
             f'<p>Recommended standardization only (Chronos-2/t0 rolling, TabPFN-TS asset, Timestral robust), so no row picks its norm on the test window. '
