@@ -344,6 +344,15 @@ def score(wait):
         parity = max(parity, float(np.abs(replay[['corr', 'mmc']].to_numpy()-stored[['corr', 'mmc']].to_numpy()).max()))
         streams[f'tsfm_{model}'] = replay; meta[f'tsfm_{model}'] = dict(group='E206 TSFM', head='C', label=f'{model} | {norm} | C (E206)')
     assert parity < 1e-12, parity
+    for model, norm in RECOMMENDED.items():               # E206 design A and E250 FE rows for the head comparison
+        heads = {'A': E206/'fits'/grid[(model, norm, 'A')]/'predictions.parquet', 'FE': ROOT/'fits'/f'tsfm_{model}_FE'/'predictions.parquet'}
+        for h, path in heads.items():
+            f = pd.read_parquet(path)
+            missing = len(common-set(f.loc[np.isfinite(f.prediction), 'row']))
+            if missing:
+                raise RuntimeError(f'tsfm {model} {h} misses {missing} common rows')
+            streams[f'tsfm_{model}_{h}'] = R.daily_scores(f, base, common); preds_by[f'tsfm_{model}_{h}'] = f.set_index('row').prediction
+            meta[f'tsfm_{model}_{h}'] = dict(group='E206 TSFM', head=h, label=f'{model} | {norm} | {h} ({"E206" if h == "A" else "E250"})')
     streams['momentum_ridge'] = R.daily_scores(base[['row', 'prediction']], base, common)
     preds_by['momentum_ridge'] = base.set_index('row').prediction
     meta['momentum_ridge'] = dict(group='reference', head='A', label='momentum ridge, 33 bins (E206)')
@@ -392,6 +401,9 @@ def score(wait):
         sel = json.loads((E206/'fits'/grid[(model, norm, 'C')]/'validation_selection.json').read_text())['assets']
         a = np.array([r['alpha'] for r in sel])
         table.loc[f'tsfm_{model}', 'alpha_boundary'] = float(np.mean((a <= N.ALPHAS[0]) | (a >= N.ALPHAS[-1])))
+        a = np.array([r['alpha'] for r in json.loads((E206/'fits'/grid[(model, norm, 'A')]/'validation_selection.json').read_text())['assets']])
+        table.loc[f'tsfm_{model}_A', 'alpha_boundary'] = float(np.mean((a <= N.ALPHAS[0]) | (a >= N.ALPHAS[-1])))
+        table.loc[f'tsfm_{model}_FE', 'alpha_boundary'] = float(json.loads((ROOT/'fits'/f'tsfm_{model}_FE'/'COMPLETE.json').read_text())['selection']['boundary'])
     for name in table.index:                              # Q2 + general: every row vs the momentum ridge
         if name != 'momentum_ridge':
             m, t = newey_west((pay[name]-pay['momentum_ridge']).to_numpy(), lag=20)
@@ -408,7 +420,7 @@ def score(wait):
     q1.to_csv(ROOT/'E249_q1_tsfm_minus_random.csv', index=False)
     daily = pd.DataFrame(pay).loc[:, table.index]; daily.to_csv(ROOT/'E249_daily_payout.csv', index_label='date')
     # Figures: cumulative payout, references + best row of each group x head.
-    pick = list(table[table.group.isin(['reference', 'E206 TSFM'])].index)
+    pick = list(table[(table.group == 'reference') | ((table.group == 'E206 TSFM') & (table['head'] == 'C'))].index)
     for (g, h), sub in table[table.group.isin(['RFF', 'ROCKET'])].groupby(['group', 'head']):
         pick.append(sub.index[0])
     fig, ax = plt.subplots(figsize=(15, 9), layout='constrained')
@@ -436,6 +448,47 @@ def score(wait):
     axes[0].set_ylabel('payout'); axes[0].legend(fontsize=7)
     fig.suptitle('Payout vs width (grey lines = E206 recommended TSFM rows, design C)')
     fig.savefig(ROOT/'E249_payout_vs_width.png', dpi=160); plt.close(fig)
+    # Head comparison: A / C / FE for every model (E206 TSFM, RFF, ROCKET), 5-seed means for the random rows.
+    def row_of(model, h):
+        return (f'tsfm_{model}' if h == 'C' else f'tsfm_{model}_{h}') if model in RECOMMENDED else f'{model}_{h}'
+    families = [('E206 TSFM (recommended H)', list(RECOMMENDED)), ('RFF', [c for c in CONFIGS if c.startswith('rff')]),
+                ('ROCKET', [c for c in CONFIGS if c.startswith('rocket')])]
+    hcol = {'A': '#1f77b4', 'C': '#d62728', 'FE': '#2ca02c'}
+    metrics = [('payout', 'payout'), ('corr', 'CORR'), ('mmc', 'MMC')]
+    fig, axes = plt.subplots(len(metrics), 3, figsize=(18, 12), layout='constrained', sharey='row',
+                             gridspec_kw=dict(width_ratios=[len(m) for _, m in families]))
+    for i, (col, title) in enumerate(metrics):
+        for j, (fam, models) in enumerate(families):
+            ax = axes[i, j]; xs = np.arange(len(models))
+            for k, h in enumerate(HEADS):
+                ax.bar(xs+(k-1)*.27, [table.loc[row_of(m, h), col] for m in models], .27, color=hcol[h], label=f'head {h}')
+            for ref, ls in [('asset_mean', ':'), ('momentum_ridge', '--')]:
+                ax.axhline(table.loc[ref, col], color='k', ls=ls, lw=1, label=meta[ref]['label'])
+            ax.axhline(0, color='grey', lw=.5)
+            ax.set_xticks(xs, [m.replace('rff_', '').replace('rocket_', 'rocket ') for m in models], rotation=45 if len(models) > 4 else 0,
+                          ha='right' if len(models) > 4 else 'center', fontsize=8)
+            ax.grid(axis='y', alpha=.2)
+            if i == 0:
+                ax.set_title(fam)
+            if j == 0:
+                ax.set_ylabel(title)
+    axes[0, 0].legend(fontsize=7, loc='lower left')
+    fig.suptitle('Heads compared on every model: A = per-asset own representation, C = per-asset design-C concatenation, '
+                 'FE = pooled ridge + asset fixed effects (dotted: per-asset mean, dashed: momentum ridge)')
+    fig.savefig(ROOT/'E249_heads_by_model.png', dpi=160); plt.close(fig)
+    hrows = []
+    for fam, models in families:
+        for m in models:
+            r = dict(family=fam, model=m)
+            for h in HEADS:
+                r[f'payout {h}'] = table.loc[row_of(m, h), 'payout']
+            for h in ['A', 'FE']:
+                d, t = newey_west((pay[row_of(m, h)]-pay[row_of(m, 'C')]).to_numpy(), lag=20)
+                r[f'{h}-C dpay (t)'] = f'{d:+.4f} ({t:+.2f})'
+            d, t = newey_west((pay[row_of(m, 'FE')]-pay['asset_mean']).to_numpy(), lag=20)
+            r['FE-mean dpay (t)'] = f'{d:+.4f} ({t:+.2f})'
+            hrows.append(r)
+    heads_table = pd.DataFrame(hrows); heads_table.to_csv(ROOT/'E249_heads_by_model.csv', index=False)
     # Correlation heatmaps over every row, ordered references / TSFM / RFF / ROCKET, then head, then payout.
     gorder = {'reference': 0, 'E206 TSFM': 1, 'RFF': 2, 'ROCKET': 3}; horder = {'-': 0, 'A': 1, 'C': 2, 'FE': 3}
     order = sorted(table.index, key=lambda n: (gorder[table.loc[n, 'group']], horder[table.loc[n, 'head']], -table.loc[n, 'payout']))
@@ -499,7 +552,12 @@ def score(wait):
             + '<h2>Q1 - TSFM row minus random control, head C: dpay (NW20 t)</h2>'+piv.to_html()
             + '<h2>Cumulative payout</h2><img style="width:100%" src="E249_cumulative_payout.png">'
             '<h2>Payout vs width</h2><img style="width:100%" src="E249_payout_vs_width.png">'
-            '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
+            '<h2>Heads compared on every model</h2><p>The same representation through the three heads. TSFM rows: E206 recommended H; '
+            'A and C from E206, FE fitted by E250 on the same cached H (window E206 chose for C). Random rows are 5-seed mean predictions. '
+            'A-C and FE-C: paired NW20 daily-payout delta against the same model\'s head C; FE-mean: against the per-asset historical mean.</p>'
+            '<img style="width:100%" src="E249_heads_by_model.png">'
+            + heads_table.to_html(index=False, float_format=lambda x: f'{x:.4f}') +
+'<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
             'Rows ordered references, E206 TSFM, RFF, ROCKET, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
             '<h2>Correlation - predictions</h2><p>Each row\'s predictions ranked within date, then correlated over all common test rows '
             '(close to the average within-date Spearman). Full test window. Matrices: E249_corr_payout.csv, E249_corr_predictions.csv.</p>'
@@ -516,10 +574,50 @@ def score(wait):
     print(piv.to_string())
 
 
+# ----------------------------------------------------------------------------- E250: FE head on E206 TSFM states
+
+def tsfm_window(model):
+    """The window E206 selected for the recommended design-C row (126 when the standardization has none)."""
+    cid = {(c['model'], c['standardization'], c['design']): c['id'] for c in json.loads((E206/'grid.json').read_text())}[(model, RECOMMENDED[model], 'C')]
+    return cid, int(json.loads((E206/'fits'/cid/'validation_selection.json').read_text())['window'])
+
+
+def fit_tsfm_fe(model):
+    """E250: E249's pooled FE ridge on E206's cached normalized H (recommended standardization, design-C window)."""
+    dest = ROOT/'fits'/f'tsfm_{model}_FE'
+    if (dest/'COMPLETE.json').exists():
+        return
+    P = Panel(); cid, window = tsfm_window(model); t0 = time.time(); record = dict(study='E250', model=model, norm=RECOMMENDED[model], window=window, source=cid)
+    for phase in ['selection', 'final']:
+        path = E206_SCR/'normalizations'/model/RECOMMENDED[model]/f'{phase}_{window}'/'H.npy'
+        z = np.asarray(np.load(path, mmap_mode='r')[P.cov_idx], np.float32)
+        fitm = P.fit_rows(phase)
+        bad = int((~np.isfinite(z[P.pos[np.flatnonzero(fitm)]])).any(axis=1).sum())
+        if bad:
+            raise RuntimeError(f'{model} {phase}: {bad} fit rows with non-finite H')
+        if phase == 'selection':
+            _, sel = pooled_fe(z, P, phase); record['selection'] = sel
+        else:
+            pred, _ = pooled_fe(z, P, phase, sel['alpha'])
+        del z
+    out = P.p.loc[P.p.test, ['row', 'symbol', 'ucid', 'date', TARGET, 'meta_model']].copy()
+    out['prediction'] = pred[P.p.test.to_numpy()]
+    parquet(dest/'predictions.parquet', out)
+    record.update(predictions=int(np.isfinite(out.prediction).sum()), seconds=time.time()-t0, time=time.time())
+    save(dest/'COMPLETE.json', record)
+    print('FIT COMPLETE', dest.name, record['selection'], f"{record['seconds']:.0f}s", flush=True)
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('command', choices=['fit', 'score'])
+    ap.add_argument('command', choices=['fit', 'fit-tsfm-fe', 'score'])
     ap.add_argument('--config', choices=CONFIGS)
+    ap.add_argument('--model', choices=list(RECOMMENDED))
     ap.add_argument('--wait', action='store_true')
     a = ap.parse_args()
-    fit(a.config) if a.command == 'fit' else score(a.wait)
+    if a.command == 'fit':
+        fit(a.config)
+    elif a.command == 'fit-tsfm-fe':
+        fit_tsfm_fe(a.model)
+    else:
+        score(a.wait)

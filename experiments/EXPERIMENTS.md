@@ -3208,3 +3208,17 @@ A forward-vs-E247 table puts each row's payout on both windows side by side.
 **Launch.** GPU extraction: `results/reports/crypto/e256_v20_tsfm_forward/` workers on deepfour cuda:1 and deepfive cuda:0 (`systemd-run --user`, units `nmr-e256_extract_*`). CPU fits via `src.cluster`.
 
 **Outputs.** `results/reports/crypto/e256_v20_tsfm_forward/`, PDF `E256_v20_tsfm_forward.pdf`.
+
+**Findings (2026-12-04, 4/4 fits, none at the alpha edge; chosen alpha 1e6..5.6e6).** Payout on E206's 297 common test dates, 20-day label. Deltas are paired NW20.
+
+| TSFM | payout C | payout A | payout FE | A-C (t) | FE-C (t) | FE - per-asset mean (t) |
+|---|---|---|---|---|---|---|
+| chronos2 rolling | 0.0702 | 0.0424 | 0.0721 | -0.0278 (-1.75) | +0.0018 (+0.11) | -0.0057 (-1.68) |
+| t0 rolling | 0.0678 | 0.0143 | 0.0732 | -0.0536 (-3.75) | +0.0053 (+0.46) | -0.0046 (-0.79) |
+| timestral robust | 0.0660 | 0.0385 | 0.0583 | -0.0275 (-2.59) | -0.0077 (-0.59) | -0.0195 (-1.96) |
+| tabpfnts asset | 0.0516 | 0.0092 | 0.0536 | -0.0424 (-3.55) | +0.0020 (+0.12) | -0.0242 (-2.67) |
+
+- **The head ordering flips between pretrained and random features.** TSFM states do best through C or FE and worst through A (A loses to C at t -1.8..-3.8). Random features are the reverse: C is worst. FE beats C for every RFF and ROCKET row, at t +1.4..+3.7. Each coin's own TSFM state alone is a weak predictor. The design-C concatenation is how E206 recovered cross-asset information from the TSFM states, but it was also the head that broke the random features.
+- **TSFM states are not shrunk away under FE, unlike random features.** Their prediction correlation with the per-asset mean is 0.88-0.96, against 1.00 for RFF and ROCKET FE. t0 FE has the highest CORR of any row in E249 (0.1304, against the mean's 0.1229), but lower MMC (0.0601 against 0.0655). So every TSFM FE row still pays below the per-asset mean, by -0.005 for chronos2 and t0 (not significant) and -0.02 for timestral and tabpfnts (t about -2 to -2.7). The pooled TSFM signal adds CORR the meta model already has.
+- **The E249 verdict stands.** No head on any representation beats the per-asset mean on payout. The best pretrained rows, chronos2 FE and t0 FE (0.072-0.073), sit level with the best random-feature A rows and below the mean.
+- Figure `E249_heads_by_model.png` and table `E249_heads_by_model.csv` are in the E249 PDF.
