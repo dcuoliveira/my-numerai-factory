@@ -3075,31 +3075,16 @@ User: "add to the pdf a plot of subplots comparing A's, C's and FE's across the 
 
 E206 already holds heads A (design A, each asset's own standardized H through its own dual ridge, identical to E249's head A) and C for the four recommended standardizations: chronos2 rolling, t0 rolling, timestral robust and tabpfnts asset. The pooled FE head is missing. Design: E249's `pooled_fe` on E206's cached normalized H (`/scratch/danielco/e206_momentum3_tsfm/normalizations/<model>/<norm>/{selection,final}_<w>/H.npy`), at the window E206 selected for design C (252 for both rolling rows, 126 otherwise). The head is a within-asset demeaned pooled ridge with an unpenalised asset effect, alpha logspace(-4, 8, 49) chosen on pooled 2024 validation MSE and refitted on E206's final_fit common rows. 4 deterministic CPU fits. Outputs `results/reports/crypto/e249_rff_momentum3/fits/tsfm_<model>_FE/`. E249's scorer then adds the TSFM A and FE rows and a head-comparison figure (A / C / FE for every model) to `E249_rff_momentum3.pdf`. Launch: `python3 experiments/e249_rff_momentum3.py fit-tsfm-fe --model <m>` per model, then `score`. Host: local.
 
-### E251: Panel LSTM with asset fixed effects and learnable asset embeddings (registered 2026-12-04)
+### E251: Panel LSTM with EITHER asset fixed effects OR learnable asset embeddings (registered 2026-12-04)
 
-User: "run LSTM panel x corr / mse / payout with FE and learnable asset embeddings. then report the findings inside the E246 report"
+User: "run LSTM panel x corr / mse / payout with FE and learnable asset embeddings. then report the findings inside the E246 report", then, correcting: "it is either lstm with FE or Embeddings, not both in the same model ... replace the results in the pdf with lstm with either FE or EMBED. run this new experiment and replace."
 
-Design: E246's panel LSTM, unchanged protocol (same data, folds, walls, batches, objectives, early stopping, refit, 3 seeds), with an 8-dim learnable asset embedding concatenated to every step's input (33 -> 41) and a learnable per-asset logit bias (fixed effect, init 0). Asset slots come from the rows of the phase being trained; assets absent from it use a zero, gradient-free slot 0. Smoke: with zero embedding and FE the net equals E246's panel LSTM on [x, 0] exactly; the FE moves only its asset's logit. 36 units.
+Design: E246's panel LSTM, unchanged protocol (same data, folds, walls, batches, objectives, early stopping, refit, 3 seeds), two separate arms: `panelfe` adds a learnable per-asset logit bias (fixed effect, init 0); `panelemb` concatenates an 8-dim learnable asset embedding to every step's input (33 -> 41). Asset slots come from the rows of the phase being trained; assets absent from it use a zero, gradient-free slot 0. Smoke: FE-only at init equals E246's panel LSTM exactly (same seed, max diff 0); FE moves only its asset's logit; embedding-only with a zero embedding equals E246's LSTM on [x, 0]. 72 units.
+
+First run, by mistake: both parts in ONE net (`panelfeemb`, 36 units, kept under `fits/panelfeemb_*`, not reported). It reached payout 0.0634 with the CORR loss (CORR 0.1286), +0.045 over the plain panel LSTM (t +2.38), tied with the refs, rank rho 0.85 with the pooled FE ridge.
 
 Launch: `python3 experiments/e251_lstm_panel_fe.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e251_lstm_panel_fe.jobs` (GPU workers, lock-file queue), then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`.
 Output: `results/reports/crypto/e251_lstm_panel_fe/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
-
-Findings (2026-12-04, 36/36 units, no failures; E246's common covered sample, 429 dates):
-
-| model | CORR | MMC | payout | p.sharpe | dd(pay) | bear p.sharpe | bear dd(pay) | t vs ridge FE | t vs hist mean |
-|---|---|---|---|---|---|---|---|---|---|
-| per-asset hist. mean (ref) | 0.1171 | 0.0545 | 0.0662 | 0.65 | 3.38 | 0.61 | 1.41 | +0.15 | -- |
-| ridge pooled FE (ref) | 0.1190 | 0.0529 | 0.0648 | 0.57 | 4.65 | 0.59 | 1.43 | -- | -0.15 |
-| **LSTM panel+FE+emb / CORR** | **0.1286** | 0.0506 | 0.0634 | 0.61 | 4.09 | 0.65 | 1.21 | -0.25 | -0.23 |
-| LSTM panel+FE+emb / PAYOUT | 0.1027 | 0.0475 | 0.0578 | 0.52 | 4.66 | 0.56 | 1.80 | -0.74 | -0.63 |
-| LSTM per-asset / PAYOUT (E246 best) | 0.0954 | 0.0460 | 0.0556 | 0.61 | 2.50 | 0.59 | 1.79 | -0.78 | -0.83 |
-| LSTM panel+FE+emb / MSE | 0.1066 | 0.0347 | 0.0453 | 0.42 | 5.41 | 0.42 | 1.59 | -3.08 | -1.71 |
-
-- **Asset FE + embeddings rescue the panel LSTM.** Paired against the plain panel LSTM with the same loss: CORR loss +0.0453 payout (NW20 t +2.38), PAYOUT loss +0.0674 (t +2.95), MSE +0.0208 (t +1.08). The CORR and PAYOUT gains clear |t| >= 2.
-- **The panel+FE+emb CORR net is now the best network in E246/E248/E251** and has the highest CORR in the table, 0.1286. It still does not beat the references on payout (t -0.25 against the pooled FE ridge, -0.23 against the historical mean), and it is not distinguishable from the per-asset PAYOUT LSTM (+0.0078, t +0.70).
-- **It is mostly the pooled FE ridge again.** Mean within-date rank correlation with the pooled FE ridge is 0.85, with the historical mean 0.60, and with the per-asset PAYOUT LSTM 0.51. A 50/50 rank blend with the per-asset PAYOUT LSTM pays 0.0644 (+0.0010 against the panel net alone, t +0.17).
-- Training still stops almost at once. MSE selects epoch 1 in all 12 units. CORR selects 1-2 in 9 of 12 (fold 1 up to 16). PAYOUT runs longer (1-10, one at 43).
-- Not ablated: FE and embedding enter together, so how much each contributes is not separated.
 
 ### E252: Ensembles of the E246 + E248 networks, every 2-4 member rank blend (registered 2026-12-04)
 
