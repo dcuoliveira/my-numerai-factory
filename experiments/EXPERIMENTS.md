@@ -3162,6 +3162,12 @@ That gives 33 fits, scored with E247's scorer on the panel rows' common sample. 
 
 **Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/panel_fe/`.
 
+**Findings (2026-12-04).** Common sample: 58,965 panel rows over 297 dates.
+- **The panel FE head lifts every family, but no TSFM × norm beats the panel feature ridge at |t| ≥ 2.** The panel FE feature ridge pays 0.0631. Every norm in the top four is `rolling`: timestral 0.0711 (t +1.32), t0 0.0685, chronos2 0.0676, tabpfnts 0.0639. The other 28 rows pay 0.051–0.062. No chosen alpha (1e3–1e7) sits on the grid boundary.
+- **Panel against per-asset on the intersection (47,695 rows).** The panel head wins most pairs: timestral rolling +0.0172 (t +2.09), t0 dim_center +0.057 (t +3.35), feature ridge +0.0102 (t +1.03). Several non-rolling chronos2 and tabpfnts rows go the other way. Panel rows carry much higher CORR (~0.11–0.14 against ~0.08–0.10).
+- **Ensembles: the rolling element alone is the best of the 511 blends (0.0681).** No blend beats its best member at t ≥ 2. The split-half pick is rolling, which ranks 1 of 511 on the second half (rho 0.94). The panel elements are close to one signal.
+- **The gain is mostly the asset fixed effect.** E255's per-asset historical mean of training labels pays 0.0748 on its common sample. FE rows correlate 0.73–0.89 with it in daily payout, and none beats it. See E255.
+
 
 ### E255: E249's RFF and ROCKET generators on E247's v2.0 panel, with per-asset and panel + FE heads (registered 2026-12-04)
 
@@ -3181,3 +3187,11 @@ That is 225 fits. Predictions are averaged over seeds, giving 45 rows. A per-ass
 **Launch.** `python3 -m src.cluster run --jobs experiments/e255_v20_random_features.jobs` (one CPU job per config), then `python3 experiments/e255_v20_random_features.py score`. The section is appended to `E247_v20_tsfm_norms.pdf`.
 
 **Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/random_features/`.
+
+**Findings (2026-12-04): REJECT. The per-asset historical mean beats every model.** Common sample: 47,695 asset-dates over 297 dates.
+- **References.** Per-asset historical mean of training labels 0.0748. Panel FE feature ridge 0.0633. Per-asset feature ridge 0.0530. Best TSFM rows: t0 rolling FE 0.0716, t0 rolling C 0.0608.
+- **RFF.** Panel + FE 0.0624–0.0682, best rbf bw2 D256. Under the FE head every rbf config is t +1.3 to +2.2 vs the panel FR, just past the bar at D256 and D4096 (t +2.24 / +2.10) but picked on test from 12 configs. Per-asset A 0.048–0.059; per-asset C 0.034–0.039, below the feature ridge.
+- **ROCKET.** Panel + FE 0.054–0.057, below the panel FR (t −1.4 to −1.8) and below the asset mean at t ≈ −3. Per-asset A 0.007–0.038. Per-asset C is ≈ 0 to negative (t ≈ −5 vs every reference).
+- **Width is irrelevant.** D 256 → 4096 changes RFF payout by under 0.002 in every kernel and head.
+- **Design C is the worst head for random features**, the reverse of the TSFM ranking. Concatenating 297 × D random features across the asset universe gives the per-asset dual ridge noise to fit.
+- **Asset mean.** The per-asset historical mean beats every row (t from −0.5 for t0 rolling FE to −5 for ROCKET C). FE rows' daily payout correlates 0.73–0.89 with it. Most of what the panel head adds on this window is the asset fixed effect itself, not the representation. That carries over to E254.
