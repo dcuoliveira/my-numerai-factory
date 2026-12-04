@@ -3114,3 +3114,12 @@ Every non-empty subset is an ensemble: 511 combinations of 1 to 9 elements. Each
 **Launch.** `python3 experiments/e253_e247_norm_ensembles.py` (CPU, deepfour). It appends a section to the E247 PDF.
 
 **Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/ensembles/` (`E253_ensembles.csv`, `E253_daily_payout.csv`, plots) and the E253 section of `E247_v20_tsfm_norms.pdf`. This is selection on a test window that E247 has already inspected.
+
+**Findings (2026-12-04).** All 511 blends were scored on 297 dates and 47,695 asset-dates. The singleton feature ridge and a t0-rolling control reproduce E247 to 1e-16.
+
+- **Averaging the 4 TSFMs' predictions is itself a gain.** The rolling element alone pays 0.0715 (t +1.06 vs the feature ridge's 0.0530), above the best single TSFM row in E247 (0.0608). The other elements are asset 0.0699, robust 0.0667, pooled 0.0653 and cross_section 0.0630. The per-row norms are lowest: l2 0.0432, dim_center 0.0294, dim 0.0256.
+- **Best blend: asset + rolling + feature ridge.** It pays 0.0780, with p.sharpe 1.16, dd(pay) 0.73 and burn 36 of 297. Against the feature ridge that is dpay +0.0249 (t +2.42). Against its best member, rolling, it is only +0.0064 (t +0.70). 18 of 510 rows beat the feature ridge at t >= 2, and all of them contain rolling and the feature ridge, which are the least-correlated pair (daily-payout rho 0.19). rolling + feature ridge alone pays 0.0749 (t +2.50 vs the feature ridge), with the best p.sharpe of any row (1.19) and the best bear p.sharpe (0.95).
+- **No blend beats its best member at t >= 2.** 71 of 502 multi-element blends pay more than their best member; the maximum t is +1.21. Payout peaks at 3-4 elements and falls steadily to 0.0648 for all 9, because each added per-row element dilutes the blend.
+- **The ranking does not persist.** Choosing on the first 148 dates picks robust + l2 + feature ridge (first half 0.113). On the last 149 dates it ranks 282 of 511 and pays 0.0249, below the feature ridge's 0.0273 (t -0.15). The Spearman correlation of first- and second-half payout across blends is -0.17. Only rolling pays more in the second half than the first (0.062 -> 0.081); every other element, the feature ridge included, roughly halves.
+
+**Verdict: PROMISING, not established.** The rolling-standardized 4-TSFM average plus the feature ridge is the one structure that holds across the table, but the edge over rolling alone is t +0.70, and the blend choice fails the split half. Only a forward test on unseen dates could confirm it.

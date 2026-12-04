@@ -494,7 +494,9 @@ def score():
             f'Intersection of both studies\' common samples: {len(inter):,} asset-dates, {len(cdates)} dates. dpay_vs_E206 / t: paired NW20 delta vs the same TSFM on momentum3.</p>'
             + cmp[['study', 'inputs', 'model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'bear p.sharpe', 'maxdd.p', 'bear dd(pay)', 'dpay_vs_E206', 't', 'n']].to_html(index=False, formatters=fmt, na_rep='')
             + '<p>Historical comparison on a test window already inspected by E206/E245; pretrained checkpoints may overlap the history. '
-              'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p></body></html>')
+              'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p>'
+            + ((ROOT/'ensembles'/'E253_section.html').read_text() if (ROOT/'ensembles'/'E253_section.html').exists() else '')  # E253 add-on
+            + '</body></html>')
     page = ROOT/'E247_v20_tsfm_norms.html'; page.write_text(html)
     r = subprocess.run(['ssh', '-o', 'BatchMode=yes', 'lovelace', f'cd {REPO} && {E.PYTHON} -m src.analysis.html_pdf {page}'],
                        capture_output=True, text=True, timeout=900)
