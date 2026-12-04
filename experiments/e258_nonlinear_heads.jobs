@@ -1,0 +1,12 @@
+cores=3 ram=24 name=e258_lgb_chronos2 -- python3 -u experiments/e258_nonlinear_heads.py --rep chronos2 --model lgb --threads 3
+cores=2 ram=16 name=e258_mlpA_chronos2 -- python3 -u experiments/e258_nonlinear_heads.py --rep chronos2 --model mlp --head A --device cpu --threads 2
+cores=3 ram=24 name=e258_lgb_t0 -- python3 -u experiments/e258_nonlinear_heads.py --rep t0 --model lgb --threads 3
+cores=2 ram=16 name=e258_mlpA_t0 -- python3 -u experiments/e258_nonlinear_heads.py --rep t0 --model mlp --head A --device cpu --threads 2
+cores=3 ram=24 name=e258_lgb_timestral -- python3 -u experiments/e258_nonlinear_heads.py --rep timestral --model lgb --threads 3
+cores=2 ram=16 name=e258_mlpA_timestral -- python3 -u experiments/e258_nonlinear_heads.py --rep timestral --model mlp --head A --device cpu --threads 2
+cores=3 ram=24 name=e258_lgb_tabpfnts -- python3 -u experiments/e258_nonlinear_heads.py --rep tabpfnts --model lgb --threads 3
+cores=2 ram=16 name=e258_mlpA_tabpfnts -- python3 -u experiments/e258_nonlinear_heads.py --rep tabpfnts --model mlp --head A --device cpu --threads 2
+cores=3 ram=24 name=e258_lgb_rff_rbf_bw1_d1024 -- python3 -u experiments/e258_nonlinear_heads.py --rep rff_rbf_bw1_d1024 --model lgb --threads 3
+cores=2 ram=16 name=e258_mlpA_rff_rbf_bw1_d1024 -- python3 -u experiments/e258_nonlinear_heads.py --rep rff_rbf_bw1_d1024 --model mlp --head A --device cpu --threads 2
+cores=3 ram=24 name=e258_lgb_rff_laplace_bw1_d1024 -- python3 -u experiments/e258_nonlinear_heads.py --rep rff_laplace_bw1_d1024 --model lgb --threads 3
+cores=2 ram=16 name=e258_mlpA_rff_laplace_bw1_d1024 -- python3 -u experiments/e258_nonlinear_heads.py --rep rff_laplace_bw1_d1024 --model mlp --head A --device cpu --threads 2
