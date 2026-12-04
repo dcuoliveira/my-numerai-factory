@@ -21,6 +21,8 @@ for k in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR
     os.environ.setdefault(k, '1')
 import argparse  # noqa: E402
 import json  # noqa: E402
+import random  # noqa: E402
+import socket  # noqa: E402
 import shutil  # noqa: E402
 import time  # noqa: E402
 
@@ -255,6 +257,32 @@ def parity_failures(dataset):
     return [m for m in N.MODELS if not json.loads((SOURCES[dataset][3]/'embeddings'/m/'MERGED.json').read_text())['parity_passed']]
 
 
+def fit_jobs():
+    import e247_v20_tsfm_norms as M
+    import e254_e247_panel_fe as P
+    return [('e247', m, n) for m in N.MODELS for n in M.NORMS] + [('e254', m, n) for m, n in P.configs()]
+
+
+def fit_claims():
+    """Live CLAIM.json files of the E256 v2.0 fits (a claim is released when its fit ends)."""
+    import e247_v20_tsfm_norms as M
+    import e254_e247_panel_fe as P
+    return sorted(set((M.ROOT/'fits').glob('*/CLAIM.json')) | set((P.ROOT/'fits').glob('*/CLAIM.json')))
+
+
+def run_fits(jobs, workers):
+    """Each fit takes an O_EXCL claim, so any number of these pools (the orchestrator's and extra `fit-worker`
+    units on other hosts) share one job list without duplicating a fit."""
+    from concurrent.futures import ProcessPoolExecutor
+    random.Random(f'{socket.gethostname()}{os.getpid()}').shuffle(jobs := list(jobs))
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for job, fut in [(j, pool.submit(_fit_job, j)) for j in jobs]:
+            try:
+                fut.result()
+            except Exception as error:
+                print('FIT FAILED', job, error, flush=True)
+
+
 def orchestrate(workers):
     """Unattended chain: merge v2.0 states -> baseline + 32 E247 fits + 33 E254 fits -> momentum3 merge + fits ->
     wait for E255's 225 cluster fits -> E256 score, E253, E254, E255, E256 score again (PDF)."""
@@ -269,14 +297,11 @@ def orchestrate(workers):
     if failed:
         state(stage='STOPPED: state parity failed', models=failed); raise SystemExit(f'parity failed: {failed}')
     state(stage='v2.0 baseline'); M.E.momentum_baseline()
-    jobs = [('e247', m, n) for m in N.MODELS for n in M.NORMS] + [('e254', m, n) for m, n in P.configs()]
+    jobs = fit_jobs()
     state(stage='v2.0 fits', jobs=len(jobs))
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        for job, fut in [(j, pool.submit(_fit_job, j)) for j in jobs]:
-            try:
-                fut.result()
-            except Exception as error:
-                print('FIT FAILED', job, error, flush=True)
+    run_fits(jobs, workers)
+    while claimed := [c.parent.name for c in fit_claims()]:            # extra `fit-worker` units may still hold some
+        state(stage='waiting for v2.0 fits held by other workers', claimed=claimed); time.sleep(120)
     while not all((SOURCES['m3'][3]/'embeddings'/m/'H_rows.npy').exists() for m in N.MODELS) or not (SOURCES['m3'][3]/'common_rows.npy').exists():
         state(stage='waiting for momentum3 forward states'); merge('m3'); time.sleep(300)
     failed = parity_failures('m3')
@@ -315,12 +340,15 @@ def status():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('command', choices=['merge', 'reparity', 'm3-panel', 'm3-fit', 'orchestrate', 'status'])
+    ap.add_argument('command', choices=['merge', 'reparity', 'fit-worker', 'm3-panel', 'm3-fit', 'orchestrate', 'status'])
     ap.add_argument('--workers', type=int, default=len(os.sched_getaffinity(0)))
     ap.add_argument('dataset', nargs='?', choices=list(SOURCES))
     a = ap.parse_args()
     if a.command == 'merge':
         merge(a.dataset)
+    elif a.command == 'fit-worker':
+        assert os.environ.get('E247_VARIANT') == 'e256', 'run with E247_VARIANT=e256'
+        run_fits(fit_jobs(), a.workers)
     elif a.command == 'reparity':
         reparity(a.dataset)
     elif a.command == 'm3-panel':

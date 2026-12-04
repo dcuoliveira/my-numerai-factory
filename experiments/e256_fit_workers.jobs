@@ -1,0 +1,5 @@
+# E256 extra v2.0 fit workers: claim-based (O_EXCL CLAIM.json per configuration), share the orchestrator's 65-fit list
+cores=8 ram=16 name=e256_fitw1 -- env E247_VARIANT=e256 python3 -u experiments/e256_forward.py fit-worker
+cores=8 ram=16 name=e256_fitw2 -- env E247_VARIANT=e256 python3 -u experiments/e256_forward.py fit-worker
+cores=8 ram=16 name=e256_fitw3 -- env E247_VARIANT=e256 python3 -u experiments/e256_forward.py fit-worker
+cores=7 ram=16 name=e256_fitw4 -- env E247_VARIANT=e256 python3 -u experiments/e256_forward.py fit-worker
