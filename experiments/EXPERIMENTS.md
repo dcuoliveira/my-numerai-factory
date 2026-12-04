@@ -3086,6 +3086,26 @@ First run, by mistake: both parts in ONE net (`panelfeemb`, 36 units, kept under
 Launch: `python3 experiments/e251_lstm_panel_fe.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e251_lstm_panel_fe.jobs` (GPU workers, lock-file queue), then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`.
 Output: `results/reports/crypto/e251_lstm_panel_fe/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
 
+**Findings (2026-12-04).** 72/72 units, 429 common test dates, paired NW20 on per-period payout. The combined arm is gone from both E246 PDFs.
+
+| arm / loss | CORR | MMC | payout | p.sharpe | dd(pay) | bear p.sharpe | burn(d) | vs plain panel (t) | vs ridge pooled FE (t) |
+|---|---|---|---|---|---|---|---|---|---|
+| panel+FE / CORR | 0.1310 | 0.0520 | 0.0651 | 0.58 | 4.26 | 0.54 | 109 | +0.0470 (+2.60) | +0.0003 (+0.04) |
+| panel+FE / MSE | 0.1294 | 0.0458 | 0.0588 | 0.55 | 4.45 | 0.59 | 123 | +0.0342 (+1.95) | -0.0061 (-1.09) |
+| panel+FE / PAYOUT | 0.1070 | 0.0480 | 0.0587 | 0.54 | 4.20 | 0.54 | 107 | +0.0683 (+3.23) | -0.0061 (-0.63) |
+| panel+emb / PAYOUT | 0.0983 | 0.0506 | 0.0604 | 0.68 | 2.68 | 0.80 | 105 | +0.0700 (+3.79) | -0.0044 (-0.49) |
+| panel+emb / CORR | 0.0995 | 0.0355 | 0.0455 | 0.46 | 4.31 | 0.42 | 134 | +0.0274 (+1.57) | -0.0194 (-2.01) |
+| panel+emb / MSE | 0.0791 | 0.0202 | 0.0281 | 0.29 | 5.45 | 0.28 | 150 | +0.0036 (+0.22) | -0.0367 (-3.47) |
+
+Refs on the same dates: per-asset historical mean 0.0662, ridge pooled FE 0.0648, ridge per-asset 0.0631.
+- **An asset identity rescues the panel LSTM.** Every arm beats the plain panel LSTM with the same loss. Panel+FE gains on all three losses (t +1.95 to +3.23). Panel+emb gains under PAYOUT (t +3.79) but not under MSE (t +0.22).
+- **No arm beats the references.** The best, panel+FE / CORR (0.0651), ties the pooled FE ridge (t +0.04) and the historical mean (t -0.08).
+- **FE beats the embedding under MSE (t +4.19) and CORR (t +2.29), and ties it under PAYOUT (t -0.18).** Embedding fits early-stop after 1-2 epochs on most folds, so the 8-dim slots stay near their random init.
+- **The FE arms mostly reproduce the FE ridge.** Within-date rank rho with the pooled FE ridge is 0.91 (FE / CORR) and 0.92 (FE / MSE), against 0.12 for the plain panel LSTM. What the LSTM adds beyond the per-asset intercept is not measurable here.
+- **Panel+emb / PAYOUT is the only arm that differs and keeps its risk.** rho 0.47 with the FE ridge; it has the lowest dd(pay) in the table, 2.68 against 4.65, and the highest bear p.sharpe, 0.80, at payout tied with the refs. It is a blend candidate, not a replacement.
+- Verdict: NO IMPROVEMENT over the references. The fixed effect is what the panel LSTM was missing, and adding it makes the LSTM about a pooled FE ridge.
+- Id collision: a second study was registered as E251 at 15:29 the same day (the non-C ensemble screen over E249/E250). This study took E251 at 06:25. In `STUDIES` the later entry overwrites this one, so `experiment_db` does not show this study until one of the two is renumbered.
+
 ### E252: Ensembles of the E246 + E248 networks, every 2-4 member rank blend (registered 2026-12-04)
 
 User: "take the union between the tried models in E246 and E248 and try ensembles of then using u to 4 standlone mode combinations."
