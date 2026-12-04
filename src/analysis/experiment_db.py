@@ -4379,6 +4379,14 @@ STUDIES["E252"] = {
 }
 
 
+STUDIES["E253"] = {
+ "title":"Ensembles of E247's per-standardization 4-TSFM averages and the v2.0 feature ridge: every 1-9 member rank blend",
+ "idea":"User asks, after E247's plot of the cumulative 4-TSFM average payout per H standardization and its correlation matrix, to try ensembles of the elements of that table using up to 9 models inside. Elements (9): for each of the 8 standardizations (pooled/asset/cross_section/rolling/robust/l2/dim/dim_center), the per-date equal-weight average of the 4 TSFMs' (Chronos-2, t0, Timestral, TabPFN-TS) prediction ranks, plus the v2.0 feature ridge. Ensembles = every non-empty subset, 2^9-1 = 511 (sizes 1..9), equal weight per element on per-date ranks (prediction-level, not payout averaging). Scored with E247's scorer (E150 matrix_scores: CORR + historical-meta proxy MMC) on E247's 47,695 common asset-dates / 297 test dates; singletons must reproduce E247's numbers. Paired NW20 dpay vs the feature ridge and vs the blend's best member; BTC-USD bear p.sharpe / dd(pay); split-half check (choose on the first half of dates, read the second). CPU, minutes. OUTSIDE results/metrics: results/reports/crypto/e247_v20_tsfm_norms/ensembles/. Historical test window already inspected by E247; choosing the best of 511 is in-sample.",
+ "runner":"experiments/e253_e247_norm_ensembles.py","prefix":"e253_","scout_prefix":None,
+ "models":["rank_blend"],"expected_arms":511,"artifact_root":"results/reports/crypto/e247_v20_tsfm_norms/ensembles",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

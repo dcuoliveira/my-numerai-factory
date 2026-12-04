@@ -3096,3 +3096,21 @@ Findings (2026-12-04): **no blend beats the baselines; combining adds nothing de
 - Best blend: A-pay + TF-A-pay (the per-asset PAYOUT LSTM and Transformer), payout 0.0576, p.sharpe 0.61, dd(pay) 3.26, +0.0020 against its best member (NW20 t +0.36). Only 4 of 91 blends beat their best member at all (max t +0.36, min -3.91), 0 beat the per-asset historical mean (0.0662) or the pooled FE ridge (0.0648).
 - The top rows are all built on A-pay / TF-A-pay / A-corr, which rank alike (within-date prediction rho 0.59-0.77). The panel nets are near-orthogonal to them (rho 0.06-0.19) but too weak to help: adding P-mse lowers payout while cutting dd(pay) (A-pay + P-mse + TF-A-pay: 0.0572, dd 2.84, bear dd 0.95 against 1.76). A-mse is uncorrelated with everything (|rho| < 0.02) and is noise (payout 0.006).
 - Risk, not level, is what blending buys, as in earlier screens: the lowest-dd blends (A-pay + P-pay, dd 1.51) pay half as much (0.028).
+
+
+### E253: Ensembles of E247's per-standardization 4-TSFM averages and the v2.0 feature ridge (registered 2026-12-04)
+
+**Request.** "Now try ensembles of the elements of this table using up to 9 models inside". The table is E247's daily-payout correlation matrix of the 8 per-standardization 4-TSFM averages and the v2.0 feature ridge.
+
+**Design.** There are 9 elements:
+- Each of the 8 standardizations contributes one: the per-date equal-weight average of the 4 TSFMs' prediction ranks.
+- The 9th is the v2.0 feature ridge.
+
+Every non-empty subset is an ensemble: 511 combinations of 1 to 9 elements. Each is an equal-weight average of per-date ranks, so it is a prediction-level blend, not an average of payout series. It is scored with E247's scorer on E247's common sample: 47,695 asset-dates over 297 test dates (2025-01-01..2026-02-19). The singletons must reproduce E247's numbers. Reported for each ensemble:
+- NW20 dpay against the feature ridge and against the blend's best member.
+- BTC-USD bear p.sharpe and dd(pay).
+- A split-half check: choose on the first half of the dates, then read the result on the second half.
+
+**Launch.** `python3 experiments/e253_e247_norm_ensembles.py` (CPU, deepfour). It appends a section to the E247 PDF.
+
+**Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/ensembles/` (`E253_ensembles.csv`, `E253_daily_payout.csv`, plots) and the E253 section of `E247_v20_tsfm_norms.pdf`. This is selection on a test window that E247 has already inspected.
