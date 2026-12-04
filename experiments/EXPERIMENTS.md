@@ -3011,6 +3011,8 @@ Launch: `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e248_transf
 
 Reports: `results/reports/crypto/e248_transformer_walkforward/E248_performance.pdf` and `E248_training_diagnostics.pdf`.
 
+**Reference changed 2026-12-04: pooled ridge -> pooled FE ridge.** The E246 and E248 reports now use a pooled ridge with unpenalised asset fixed effects (`e246_lstm_walkforward.py ridge_fe`; exact FWL within-asset demeaning, matches `src/prediction/fe_ridge.py` to 1e-16; same folds, walls, alpha grid and validation-CORR selection; output `results/reports/crypto/e246_lstm_walkforward/refs/ridge_pooled_fe.parquet`). It is a far stronger reference than the plain pooled ridge (payout 0.0082): CORR 0.1190, MMC 0.0529, payout 0.0648, p.sharpe 0.57, dd(pay) 4.65, bear p.sharpe 0.59, bear dd(pay) 1.43, burn 103, which ties the per-asset historical mean (t -0.15). Against it the Transformer is -0.0106 (t -1.05) and the LSTM -0.0092 (t -0.78). The pooled-ridge parquet is kept but no longer reported.
+
 ### E249: Random-feature controls on momentum3 -- RFF and ROCKET through E206's heads (registered 2026-12-03)
 
 User: "ok then create and run this suggested study" -- the RFF design proposed in chat. Random Fourier features of the 33 momentum3 bins and ROCKET random convolutions over each asset's history, at D in {256, 1024, 4096}, two kernels, two bandwidth multiples, five seeds, per-asset and pooled fixed-effect ridge, against the momentum ridge, the per-asset mean and E206's TSFM rows, with paired NW20 deltas.

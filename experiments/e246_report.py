@@ -25,11 +25,11 @@ from src.prediction.metrics import per_period_bmc, per_period_corr  # noqa: E402
 
 ROOT = E.ROOT
 VARIANTS = [f'lstm_{m}_{l}' for m in E.MODES for l in E.LOSSES]
-REFS = ['ridge_pooled', 'ridge_asset', 'baseline']
+REFS = ['ridge_pooled_fe', 'ridge_asset', 'baseline']
 LABEL = {'lstm_asset_mse': 'LSTM per-asset / MSE', 'lstm_asset_corr': 'LSTM per-asset / CORR',
          'lstm_asset_payout': 'LSTM per-asset / PAYOUT', 'lstm_panel_mse': 'LSTM panel / MSE',
          'lstm_panel_corr': 'LSTM panel / CORR', 'lstm_panel_payout': 'LSTM panel / PAYOUT',
-         'ridge_pooled': 'Ridge pooled (ref)', 'ridge_asset': 'Ridge per-asset (ref)',
+         'ridge_pooled_fe': 'Ridge pooled FE (ref)', 'ridge_asset': 'Ridge per-asset (ref)',
          'baseline': 'Per-asset hist. mean (ref)'}
 # Overridable by a study that reuses this report (E248 does).
 PERF_PDF, DIAG_PDF = 'E246_performance.pdf', 'E246_training_diagnostics.pdf'
@@ -84,7 +84,7 @@ def load():
         if p.exists():
             preds[tag] = pd.read_parquet(p).set_index('row')['prediction']
             seeds[tag] = pd.read_parquet(ROOT / 'fits' / tag / 'seed_predictions.parquet')
-    for tag in ('ridge_pooled', 'ridge_asset'):
+    for tag in ('ridge_pooled_fe', 'ridge_asset'):
         preds[tag] = pd.read_parquet(ROOT / 'refs' / f'{tag}.parquet').set_index('row')['prediction']
     univ = pd.read_parquet(ROOT / 'universe.parquet')
     base = keys.reset_index().rename(columns={'index': 'row'}).merge(
@@ -143,7 +143,7 @@ def perf():
         S[t] = series(fr)
         rows.append(dict(tag=t, model=LABEL[t], **summary(S[t]), **bear_summary(S[t], bears)))
     table = pd.DataFrame(rows).sort_values('payout', ascending=False).reset_index(drop=True)
-    for ref in ('ridge_pooled', 'baseline'):
+    for ref in ('ridge_pooled_fe', 'baseline'):
         d = [S[t]['payout'] - S[ref]['payout'] for t in table['tag']]
         table[f'dpay_vs_{ref}'] = [x.mean() for x in d]
         table[f't_vs_{ref}'] = [x.mean() / nw_t(x) if x.abs().sum() > 0 else np.nan for x in d]
@@ -199,7 +199,8 @@ def perf():
             f'Common sample: {len(common):,} covered test rows on {base["date"].nunique()} dates where every row predicts '
             f'(per-asset models restrict it to assets with a model).',
             'PAYOUT = 0.1*CORR + MMC, rebuilt per date; MMC against the historical meta model. Payout is a score, not a return.',
-            'References on the same folds: pooled ridge, per-asset ridge (current row, alpha on validation CORR),',
+            'References on the same folds: pooled ridge with unpenalised asset fixed effects (pooled FE), per-asset ridge',
+            '  (both on the current row, alpha on validation CORR),',
             '  per-asset historical mean of resolved labels (also the routing fallback).',
             'PAYOUT loss: the MMC term exists only on meta dates (from 2024-05-07), so fold 0-1 training is CORR-dominated.',
             f'Missing variants (not finished): {missing or "none"}.',
@@ -208,11 +209,11 @@ def perf():
         nb = int(table['bear_n'].iloc[0])
         cols = ['model', 'corr', 'mmc', 'corr_sharpe', 'payout', 'payout_sharpe', 'payout_maxdd',
                 'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn',
-                'n_dates', 'dpay_vs_ridge_pooled', 't_vs_ridge_pooled', 'dpay_vs_baseline', 't_vs_baseline']
+                'n_dates', 'dpay_vs_ridge_pooled_fe', 't_vs_ridge_pooled_fe', 'dpay_vs_baseline', 't_vs_baseline']
         table_page(pdf, 'Common covered sample, sorted by payout (dd and burn positive = worse; t = Newey-West lag 20)',
                    table[cols], ['model', 'CORR', 'MMC', 'c.sharpe', 'payout', 'p.sharpe', 'dd(pay)',
                                  'bear p.sharpe', 'bear dd(pay)', 'calmar',
-                                 'burn(d)', 'n', 'dpay vs ridge', 't', 'dpay vs base', 't'],
+                                 'burn(d)', 'n', 'dpay vs ridge FE', 't', 'dpay vs base', 't'],
                    note='bear p.sharpe / bear dd(pay): payout sharpe and max drawdown of the cumulative payout on the '
                         f'{nb} test dates inside BTC-USD bear markets\n(peak-to-trough falls of >= {BEAR_DROP:.0%} in the '
                         'BTC close; dates are prediction dates; labels are ex post). Periods in the test window:\n' +
@@ -358,7 +359,7 @@ def run_panel(pdf, tag, fold, seed, ridge_corr):
     a.plot(ep, curve(sn, 'metric', 'val_corr'), 'C1', label='val CORR')
     a.plot(ep, curve(sn, 'metric', 'test_corr'), 'C2', label='test CORR')
     if ridge_corr is not None:
-        a.axhline(ridge_corr, color='C2', ls=':', lw=1, label='pooled ridge test CORR')
+        a.axhline(ridge_corr, color='C2', ls=':', lw=1, label='pooled FE ridge test CORR')
     a.axhline(0, color='k', lw=0.5)
     a.set_title('2 numerai CORR')
     a.legend(fontsize=7)
@@ -441,7 +442,7 @@ def diag():
     z = np.load(ROOT / 'prepared.npz')
     keys = pd.read_parquet(ROOT / 'covered_keys.parquet')
     keys['target'] = z['y']
-    rp = pd.read_parquet(ROOT / 'refs' / 'ridge_pooled.parquet')
+    rp = pd.read_parquet(ROOT / 'refs' / 'ridge_pooled_fe.parquet')
     ridge = {}
     for f, g in rp.groupby('fold'):
         fr = keys.iloc[g['row'].to_numpy()].assign(prediction=g['prediction'].to_numpy())
@@ -451,7 +452,7 @@ def diag():
     with PdfPages(pdf_path) as pdf:
         text_page(pdf, DIAG_TITLE, [
             'One page of walk-forward procedure plots per variant, then full panels for three folds (seed 0):',
-            'the first fold, the median fold and the worst fold by final test CORR minus the pooled ridge.',
+            'the first fold, the median fold and the worst fold by final test CORR minus the pooled FE ridge.',
             '',
             'Selection phase: trained on selection-train, early-stopped on the validation objective (patience 15).',
             '  Every epoch: objective and MSE on train / val / test, numerai CORR (train every 5th epoch), MMC and',
@@ -461,7 +462,7 @@ def diag():
             'Test is the scored block: nothing is selected on it, so its curves are clean diagnostics.',
             'Optimiser: Adam lr 1e-3 constant, no weight decay, no clipping, so the penalty term is 0.',
             '',
-            'Pooled-ridge test CORR per fold (P1 baseline): ' + ', '.join(f'f{k} {v:.4f}' for k, v in ridge.items())])
+            'Pooled FE ridge test CORR per fold (P1 baseline): ' + ', '.join(f'f{k} {v:.4f}' for k, v in ridge.items())])
         for tag in VARIANTS:
             short = tag.replace('lstm_', '')
             runs = {}
@@ -491,7 +492,7 @@ def diag():
             a.set_yticks(range(len(folds)))
             a.set_yticklabels([f"f{f['fold']} {f['test'][0][:7]}" for f in folds])
             a.set_xlabel('epoch')
-            a.set_title('P1 test CORR minus pooled-ridge test CORR (seed 0, selection model); * = selected epoch')
+            a.set_title('P1 test CORR minus pooled FE ridge test CORR (seed 0, selection model); * = selected epoch')
             fig.colorbar(im, ax=a)
             # P2 best epochs
             a = axs[0, 1]

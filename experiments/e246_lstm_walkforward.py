@@ -18,6 +18,7 @@ Subcommands
   smoke    check the custom LSTM against nn.LSTM, the walls and one short training (GPU)
   worker   claim (mode, loss, fold, seed) units from a lock-file queue and fit them (GPU)
   ridge    pooled and per-asset ridge references on the same folds (CPU)
+  ridge_fe pooled ridge with unpenalised asset fixed effects, same folds (CPU)
   status   progress
   assemble seed-average finished units into fits/<variant>/predictions.parquet
 """
@@ -614,6 +615,51 @@ def ridge():
     save(ROOT / 'refs' / 'ridge_info.json', info)
 
 
+def ridge_fe():
+    """Pooled ridge with unpenalised asset fixed effects on the current row's 33 features.
+
+    Same folds, walls, alpha grid and validation-CORR selection as ridge(). The asset intercepts
+    are exact (Frisch-Waugh-Lovell, as src/prediction/fe_ridge.py): demean X and y within asset
+    over the fit rows, solve one shared ridge, predict mean_k(y) + (x - mean_k(x)) b. An asset
+    with no fit rows gets the pooled intercept."""
+    from src.prediction.metrics import per_period_corr
+    z = np.load(ROOT / 'prepared.npz')
+    X = z['X'].astype(np.float64)
+    y, a, date = z['y'].astype(np.float64), z['asset'], z['date']
+    G = int(a.max()) + 1
+    folds = json.loads((ROOT / 'folds.json').read_text())
+    alphas = np.logspace(-2, 5, 15)
+    rows_between = lambda lo, hi: np.flatnonzero((date >= pd.Timestamp(lo).value) & (date <= pd.Timestamp(hi).value))
+    vcorr = lambda rows, p: float(per_period_corr(pd.DataFrame({'d': date[rows], 't': y[rows], 'p': p}),
+                                                  'p', 't', 'd').fillna(0).mean())
+
+    def fit_fe(rows, alpha):
+        ar = a[rows]
+        n = np.bincount(ar, minlength=G).astype(np.float64)
+        seen = n > 0
+        nn = np.where(seen, n, 1.0)
+        mx = np.stack([np.bincount(ar, X[rows, j], G) for j in range(X.shape[1])], 1) / nn[:, None]
+        my = np.bincount(ar, y[rows], G) / nn
+        Xc, yc = X[rows] - mx[ar], y[rows] - my[ar]
+        w = np.linalg.solve(Xc.T @ Xc + alpha * np.eye(X.shape[1]), Xc.T @ yc)
+        mx[~seen], my[~seen] = X[rows].mean(0), y[rows].mean()
+        return lambda r: (X[r] - mx[a[r]]) @ w + my[a[r]]
+
+    out, info = [], []
+    for f in folds:
+        tr, va = rows_between(*f['train']), rows_between(*f['val'])
+        ft, te = rows_between(f['train'][0], f['val'][1]), rows_between(*f['test'])
+        scores = [vcorr(va, fit_fe(tr, al)(va)) for al in alphas]
+        al = alphas[int(np.argmax(scores))]
+        out.append(pd.DataFrame({'row': te, 'prediction': fit_fe(ft, al)(te), 'fold': f['fold']}))
+        info.append(dict(fold=f['fold'], fe_alpha=float(al), fe_val_corr=max(scores),
+                         unseen_test_rows=int((~np.isin(a[te], a[ft])).sum())))
+        print(info[-1], flush=True)
+    (ROOT / 'refs').mkdir(exist_ok=True)
+    pd.concat(out).to_parquet(ROOT / 'refs' / 'ridge_pooled_fe.parquet')
+    save(ROOT / 'refs' / 'ridge_fe_info.json', info)
+
+
 # ----------------------------------------------------------------------------- assemble / status
 def variant_rows():
     ks = pd.read_parquet(ROOT / 'covered_keys.parquet')
@@ -716,7 +762,7 @@ def smoke():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('command', choices=['prepare', 'smoke', 'worker', 'ridge', 'status', 'assemble'])
+    ap.add_argument('command', choices=['prepare', 'smoke', 'worker', 'ridge', 'ridge_fe', 'status', 'assemble'])
     args = ap.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)
-    dict(prepare=prepare, smoke=smoke, worker=worker, ridge=ridge, status=status, assemble=assemble)[args.command]()
+    dict(prepare=prepare, smoke=smoke, worker=worker, ridge=ridge, ridge_fe=ridge_fe, status=status, assemble=assemble)[args.command]()
