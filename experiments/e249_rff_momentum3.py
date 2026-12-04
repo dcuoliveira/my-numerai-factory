@@ -50,6 +50,9 @@ HEADS = ['C', 'A', 'FE']
 FE_ALPHAS = np.logspace(-4, 8, 49)
 CONTEXT = 256
 RECOMMENDED = {'chronos2': 'rolling', 't0': 'rolling', 'timestral': 'robust', 'tabpfnts': 'asset'}
+E258_ROOT = REPO/'results/reports/crypto/e258_nonlinear_heads'
+E258_REPS = ['chronos2', 't0', 'timestral', 'tabpfnts', 'rff_rbf_bw1_d1024', 'rff_laplace_bw1_d1024']
+E258_HEADS = [('lgb', 'A'), ('lgb', 'FE'), ('tabnet', 'A'), ('tabnet', 'FE'), ('mlp', 'A'), ('mlp', 'FE'), ('mlp', 'EMB')]
 save, parquet = E.save, E.parquet
 
 
@@ -321,7 +324,7 @@ def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shad
     cand = [n for n in ranks.columns if table.loc[n, 'head'] != 'C']
     K = len(cand); idx = {n: i for i, n in enumerate(cand)}
     tsfm = [m for m in RECOMMENDED]
-    pre = {'all 40 non-C rows': cand,
+    pre = {f'all {len(cand)} non-C rows': cand,
            'TSFM FE (4)': [f'tsfm_{m}_FE' for m in tsfm],
            'TSFM A (4)': [f'tsfm_{m}_A' for m in tsfm],
            'TSFM A + FE (8)': [f'tsfm_{m}_{h}' for m in tsfm for h in ['A', 'FE']],
@@ -330,7 +333,12 @@ def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shad
            'chronos2 FE + t0 FE': ['tsfm_chronos2_FE', 'tsfm_t0_FE'],
            'RFF A (12)': [n for n in cand if n.startswith('rff') and n.endswith('_A')],
            'ROCKET A (3)': [n for n in cand if n.startswith('rocket') and n.endswith('_A')],
-           'TSFM FE + RFF A (16)': [f'tsfm_{m}_FE' for m in tsfm]+[n for n in cand if n.startswith('rff') and n.endswith('_A')]}
+           'TSFM FE + RFF A (16)': [f'tsfm_{m}_FE' for m in tsfm]+[n for n in cand if n.startswith('rff') and n.endswith('_A')],
+           'E258 all (42)': [n for n in cand if n.startswith('e258_')],
+           'E258 per-asset A (18)': [n for n in cand if n.startswith('e258_') and n.endswith('_A')],
+           'E258 FE + EMB (24)': [n for n in cand if n.startswith('e258_') and not n.endswith('_A')],
+           'E258 lgb FE (6)': [n for n in cand if n.startswith('e258_') and n.endswith('_lgb_FE')],
+           'ridge FE + lgb FE + tabnet FE + mlp FE, TSFMs (16)': [f'tsfm_{m}_FE' for m in tsfm]+[f'e258_{m}_{l}_FE' for m in tsfm for l in ['lgb', 'tabnet', 'mlp']]}
     combos = [(i,) for i in range(K)]+list(combinations(range(K), 2))+list(combinations(range(K), 3))
     labels = [' + '.join(cand[i] for i in c) for c in combos]
     for name, members in pre.items():
@@ -398,7 +406,7 @@ def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shad
     ren = {'bear_payout_sharpe': 'bear p.sharpe', 'bear_payout_maxdd': 'bear dd(pay)'}
     tab = lambda t_: t_[cols].rename(columns=ren).to_html(index=False, float_format=lambda x: f'{x:.4f}')
     html = ('<h2>E257 - ensembles without head C</h2><p>Candidate pool: the '+str(K)+' rows whose head is not C (TSFM A and FE, RFF and ROCKET '
-            'A and FE as 5-seed means, the momentum ridge, the per-asset mean). Blend = equal-weight average of within-date prediction ranks, '
+            'A and FE as 5-seed means, the 42 E258 lgb / tabnet / mlp rows, the momentum ridge, the per-asset mean). Blend = equal-weight average of within-date prediction ranks, '
             f'scored on the same common rows and dates (single rows reproduce the table to {parity:.1e}). '
             f'{len(screen):,} exhaustive 2- and 3-member blends plus {len(pre)} pre-specified. '
             f'Best single non-C row: {labels[best_single]} ({means[best_single]:.4f}). dpay / t: paired NW20 against the per-asset mean and against that best single. '
@@ -420,7 +428,8 @@ def score(wait):
     while wait:
         done = [(ROOT/'fits'/j/'COMPLETE.json').exists() for j in jobs]
         failed = [j for j in jobs if (ROOT/'fits'/j/'FAILED.json').exists() and not (ROOT/'fits'/j/'COMPLETE.json').exists()]
-        if all(done):
+        e258 = [(E258_ROOT/'fits'/f'{r}_{m}_{h}'/'COMPLETE.json').exists() for r in E258_REPS for m, h in E258_HEADS]
+        if all(done) and all(e258):
             break
         if failed and all(d or j in failed for d, j in zip(done, jobs)):
             raise RuntimeError('Fits failed: '+', '.join(failed))
@@ -456,6 +465,15 @@ def score(wait):
                 raise RuntimeError(f'tsfm {model} {h} misses {missing} common rows')
             streams[f'tsfm_{model}_{h}'] = R.daily_scores(f, base, common); preds_by[f'tsfm_{model}_{h}'] = f.set_index('row').prediction
             meta[f'tsfm_{model}_{h}'] = dict(group='E206 TSFM', head=h, label=f'{model} | {norm} | {h} ({"E206" if h == "A" else "E250"})')
+    for rep in E258_REPS:                                 # E258: lgb / tabnet / mlp tuned from scratch on the same representations
+        for m, h in E258_HEADS:
+            f = pd.read_parquet(E258_ROOT/'fits'/f'{rep}_{m}_{h}'/'predictions.parquet')
+            missing = len(common-set(f.loc[np.isfinite(f.prediction), 'row']))
+            if missing:
+                raise RuntimeError(f'E258 {rep} {m} {h} misses {missing} common rows')
+            name = f'e258_{rep}_{m}_{h}'
+            streams[name] = R.daily_scores(f, base, common); preds_by[name] = f.set_index('row').prediction
+            meta[name] = dict(group=f'E258 {m}', head=h, label=f'{rep} | {m} | {h} (E258)')
     streams['momentum_ridge'] = R.daily_scores(base[['row', 'prediction']], base, common)
     preds_by['momentum_ridge'] = base.set_index('row').prediction
     meta['momentum_ridge'] = dict(group='reference', head='A', label='momentum ridge, 33 bins (E206)')
@@ -642,8 +660,72 @@ def score(wait):
             r['FE-mean dpay (t)'] = f'{d:+.4f} ({t:+.2f})'
             hrows.append(r)
     heads_table = pd.DataFrame(hrows); heads_table.to_csv(ROOT/'E249_heads_by_model.csv', index=False)
+    # E258 section: nonlinear learners vs the ridge heads on the same representation.
+    ridge_of = lambda rep, h: (f'tsfm_{rep}_{"FE" if h == "EMB" else h}' if rep in RECOMMENDED else f'{rep}_{"FE" if h == "EMB" else h}')
+    rows258 = []
+    for rep in E258_REPS:
+        for m, h in E258_HEADS:
+            n = f'e258_{rep}_{m}_{h}'; rr = ridge_of(rep, h)
+            d1, t1 = newey_west((pay[n]-pay[rr]).to_numpy(), lag=20); d2, t2 = newey_west((pay[n]-pay['asset_mean']).to_numpy(), lag=20)
+            sel = json.loads((E258_ROOT/'fits'/f'{rep}_{m}_{h}'/'COMPLETE.json').read_text())
+            rows258.append(dict(representation=rep, learner=m, head=h, corr=table.loc[n, 'corr'], mmc=table.loc[n, 'mmc'],
+                                payout=table.loc[n, 'payout'], **{'p.sharpe': table.loc[n, 'p.sharpe'], 'dd(pay)': table.loc[n, 'dd(pay)']},
+                                ridge=rr, ridge_payout=table.loc[rr, 'payout'], **{'vs ridge dpay (t)': f'{d1:+.4f} ({t1:+.2f})',
+                                'vs mean dpay (t)': f'{d2:+.4f} ({t2:+.2f})'}, config=json.dumps(sel.get('config'), default=str)))
+    t258 = pd.DataFrame(rows258).sort_values('payout', ascending=False); t258.to_csv(ROOT/'E258_rows.csv', index=False)
+    # Figure 1: per representation, payout of every learner x head next to the ridge heads.
+    bars = [('ridge', 'A'), ('ridge', 'FE')]+E258_HEADS
+    bcol = {'ridge': '#7f7f7f', 'lgb': '#2ca02c', 'tabnet': '#9467bd', 'mlp': '#1f77b4'}; hatch = {'A': '', 'FE': '//', 'EMB': 'xx'}
+    fig, axes = plt.subplots(2, 3, figsize=(18, 10), layout='constrained', sharey=True)
+    for ax, rep in zip(axes.ravel(), E258_REPS):
+        vals = [table.loc[ridge_of(rep, h) if m == 'ridge' else f'e258_{rep}_{m}_{h}', 'payout'] for m, h in bars]
+        ax.bar(range(len(bars)), vals, color=[bcol[m] for m, _ in bars], hatch=None, edgecolor='k', lw=.4)
+        for k, (m, h) in enumerate(bars):
+            ax.patches[k].set_hatch(hatch[h])
+        for ref, ls in [('asset_mean', ':'), ('momentum_ridge', '--')]:
+            ax.axhline(table.loc[ref, 'payout'], color='k', ls=ls, lw=1)
+        ax.axhline(0, color='grey', lw=.5)
+        ax.set_xticks(range(len(bars)), [f'{m}\n{h}' for m, h in bars], fontsize=8); ax.set_title(rep); ax.grid(axis='y', alpha=.2)
+    axes[0, 0].set_ylabel('payout'); axes[1, 0].set_ylabel('payout')
+    fig.suptitle('E258: payout by learner and head on each representation (grey = ridge heads from E249/E250; hatching: none = per-asset A, // = FE, xx = asset embedding; '
+                 'dotted = per-asset mean, dashed = momentum ridge)', fontsize=10)
+    fig.savefig(ROOT/'E258_by_representation.png', dpi=160); plt.close(fig)
+    # Figure 2: boxplot by learner, per-asset vs FE / embedding.
+    pts = [dict(learner='ridge', head=h, payout=table.loc[ridge_of(rep, h), 'payout'], rep=rep) for rep in E258_REPS for h in ['A', 'FE']]
+    pts += [dict(learner=m, head=h, payout=table.loc[f'e258_{rep}_{m}_{h}', 'payout'], rep=rep) for rep in E258_REPS for m, h in E258_HEADS]
+    pts = pd.DataFrame(pts); pts['kind'] = np.where(pts['head'] == 'A', 'per-asset', np.where(pts['head'] == 'FE', 'panel + FE', 'panel + embedding'))
+    cats = [(l, k) for l in ['ridge', 'lgb', 'tabnet', 'mlp'] for k in ['per-asset', 'panel + FE', 'panel + embedding'] if ((pts.learner == l) & (pts.kind == k)).any()]
+    fig, ax = plt.subplots(figsize=(14, 7), layout='constrained')
+    ax.boxplot([pts.loc[(pts.learner == l) & (pts.kind == k), 'payout'] for l, k in cats], positions=range(len(cats)), widths=.55, showmeans=True,
+               medianprops=dict(color='k'), meanprops=dict(marker='D', markerfacecolor='w', markeredgecolor='k'), whis=(0, 100))
+    rcol = dict(zip(E258_REPS, plt.get_cmap('tab10').colors))
+    for i, (l, k) in enumerate(cats):
+        sub = pts[(pts.learner == l) & (pts.kind == k)]
+        for _, r in sub.iterrows():
+            ax.scatter(i+jitter.uniform(-.15, .15), r.payout, color=rcol[r.rep], s=30, zorder=3, label=r.rep if i == 0 else None)
+    for ref, ls in [('asset_mean', ':'), ('momentum_ridge', '--')]:
+        ax.axhline(table.loc[ref, 'payout'], color='k', ls=ls, lw=1, label=meta[ref]['label'])
+    ax.set_xticks(range(len(cats)), [f'{l}\n{k}' for l, k in cats], fontsize=9); ax.set_ylabel('payout'); ax.grid(axis='y', alpha=.2)
+    ax.set_title('E258: payout by learner and fitting scheme, 6 representations each (points coloured by representation)')
+    ax.legend(fontsize=7, loc='lower left', ncol=2)
+    fig.savefig(ROOT/'E258_box_by_learner.png', dpi=160); plt.close(fig)
+    box258 = pts.groupby(['learner', 'kind']).payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index()
+    box258['learner'] = pd.Categorical(box258.learner, ['ridge', 'lgb', 'tabnet', 'mlp']); box258 = box258.sort_values(['learner', 'kind'])
+    html258 = ('<h2>E258 - LightGBM, TabNet and MLP tuned from scratch on the same representations</h2><p>Six representations: the four TSFM '
+               'states at their recommended H (the inputs of the E206/E250 rows) and RFF rbf / laplace, bandwidth x1, D = 1024 (seed 0; the ridge rows '
+               'they are compared with are 5-seed means). Heads: A = one model per asset, one configuration shared by all assets and chosen on the '
+               'mean per-asset 2024 validation MSE; FE = one pooled model on within-asset demeaned features and labels, plus the asset label mean; '
+               'EMB = one pooled MLP with a learned asset embedding. No pooled model without asset effects. Random search over a fixed grid with '
+               'early stopping on 2024 validation, refit on the final-fit rows. "vs ridge": paired NW20 payout delta against the ridge row with the '
+               'same representation and head (EMB against ridge FE); "vs mean": against the per-asset historical mean.</p>'
+               '<img style="width:100%" src="E258_by_representation.png">'
+               '<img style="height:140mm" src="E258_box_by_learner.png">'+box258.to_html(index=False, float_format=lambda x: f'{x:.4f}')
+               + '<h3>All E258 rows, by payout</h3>'
+               + t258.drop(columns=['config']).to_html(index=False, float_format=lambda x: f'{x:.4f}')
+               + '<h3>Chosen configurations</h3>'+t258[['representation', 'learner', 'head', 'config']].to_html(index=False))
     # Correlation heatmaps over every row, ordered references / TSFM / RFF / ROCKET, then head, then payout.
-    gorder = {'reference': 0, 'E206 TSFM': 1, 'RFF': 2, 'ROCKET': 3}; horder = {'-': 0, 'A': 1, 'C': 2, 'FE': 3}
+    gorder = {'reference': 0, 'E206 TSFM': 1, 'RFF': 2, 'ROCKET': 3, 'E258 lgb': 4, 'E258 tabnet': 5, 'E258 mlp': 6}
+    horder = {'-': 0, 'A': 1, 'C': 2, 'FE': 3, 'EMB': 4}
     order = sorted(table.index, key=lambda n: (gorder[table.loc[n, 'group']], horder[table.loc[n, 'head']], -table.loc[n, 'payout']))
     test = base[base.row.isin(common) & base.date.isin(dates)][['row', 'date']].set_index('row')
     ranks = pd.DataFrame({n: preds_by[n].reindex(test.index) for n in order}).groupby(test.date.to_numpy()).rank(pct=True)
@@ -652,13 +734,13 @@ def score(wait):
             'E249_corr_predictions.png': (ranks.corr(), f'Prediction correlation: within-date ranks pooled over {len(ranks):,} common test rows')}
     for fname, (mat, title) in mats.items():
         mat.to_csv(ROOT/fname.replace('.png', '.csv'))
-        fig, ax = plt.subplots(figsize=(17, 15), layout='constrained')
+        side = max(17, .19*len(order)); fig, ax = plt.subplots(figsize=(side, side*.88), layout='constrained')
         im = ax.imshow(mat.to_numpy(), cmap='RdBu_r', vmin=-1, vmax=1)
         ax.set_xticks(range(len(order)), order, rotation=90, fontsize=6.5); ax.set_yticks(range(len(order)), order, fontsize=6.5)
         cuts = np.flatnonzero(np.diff([gorder[table.loc[n, 'group']]*10+horder[table.loc[n, 'head']] for n in order]))+.5
         for c in cuts:
             ax.axhline(c, color='k', lw=.6); ax.axvline(c, color='k', lw=.6)
-        for i in range(len(order)):
+        for i in range(len(order) if len(order) <= 70 else 0):
             for j in range(len(order)):
                 v = mat.iat[i, j]; ax.text(j, i, f'{v:.2f}'[1:] if 0 <= v < 1 else ('1' if v >= 1 else f'{v:.1f}'), ha='center', va='center',
                                            fontsize=4, color='w' if abs(v) > .6 else 'k')
@@ -720,8 +802,8 @@ def score(wait):
             + box_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + '<h2>Payout by representation</h2><p>The same 57 model rows grouped by representation instead of head: RFF (12 configurations '
             'x 3 heads), ROCKET (3 x 3) and each TSFM with its recommended H (3 heads each: A and C from E206, FE from E250). Points are coloured and shaped by head. '
             'With 3 points per TSFM, its box only shows the spread across heads.</p><img style="height:150mm" src="E249_box_by_representation.png">'
-            + rep_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
-            'Rows ordered references, E206 TSFM, RFF, ROCKET, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
+            + rep_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + html258 + ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
+            'Rows ordered references, E206 TSFM, RFF, ROCKET, E258 lgb / tabnet / mlp, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
             '<h2>Correlation - predictions</h2><p>Each row\'s predictions ranked within date, then correlated over all common test rows '
             '(close to the average within-date Spearman). Full test window. Matrices: E249_corr_payout.csv, E249_corr_predictions.csv.</p>'
             '<img style="height:180mm" src="E249_corr_predictions.png">'
