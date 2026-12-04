@@ -603,6 +603,32 @@ def score(wait):
     box_rows.to_csv(ROOT/'E249_box_perasset_vs_fe.csv', index=False)
     box_stats = box_rows.groupby(['group', 'family']).payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index()
     box_stats = pd.concat([box_rows.groupby('group').payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index().assign(family='all'), box_stats])
+    # Payout by representation: RFF, ROCKET and each TSFM, every head (A, C, FE) pooled in one box.
+    rep_of = lambda m: m if m in RECOMMENDED else ('ROCKET' if m.startswith('rocket') else 'RFF')
+    rep_order = ['RFF', 'ROCKET']+list(RECOMMENDED); rep_name = {'chronos2': 'Chronos-2', 't0': 't0', 'timestral': 'Timestral', 'tabpfnts': 'TabPFN-TS'}
+    box_rep = box_rows.assign(representation=box_rows.model.map(rep_of))
+    fig, ax = plt.subplots(figsize=(12, 7), layout='constrained')
+    ax.boxplot([box_rep.loc[box_rep.representation == r, 'payout'] for r in rep_order], positions=range(len(rep_order)), widths=.55,
+               showmeans=True, medianprops=dict(color='k'), meanprops=dict(marker='D', markerfacecolor='w', markeredgecolor='k'), whis=(0, 100))
+    hcol2 = {'A': '#1f77b4', 'C': '#d62728', 'FE': '#2ca02c'}
+    for h in HEADS:
+        sub = box_rep[box_rep['head'] == h]
+        x = sub.representation.map({r: i for i, r in enumerate(rep_order)}).to_numpy()+jitter.uniform(-.15, .15, len(sub))
+        ax.scatter(x, sub.payout, marker=marker[h], color=hcol2[h], alpha=.8, s=32, label=f'head {h}', zorder=3)
+    for ref, ls in [('asset_mean', ':'), ('momentum_ridge', '--')]:
+        ax.axhline(table.loc[ref, 'payout'], color='k', ls=ls, lw=1, label=meta[ref]['label'])
+    rc = box_rep.representation.value_counts()
+    ax.set_xticks(range(len(rep_order)), [f'{rep_name.get(r, r)}\n(n = {rc[r]})' for r in rep_order])
+    ax.set_ylabel('payout (mean per date, 297 test dates)')
+    ax.set_title('Payout by representation, all heads pooled (whiskers = min/max, diamond = mean)')
+    ax.grid(axis='y', alpha=.2); ax.legend(fontsize=8, loc='lower right')
+    fig.savefig(ROOT/'E249_box_by_representation.png', dpi=160); plt.close(fig)
+    rep_stats = box_rep.groupby(['representation', 'head']).payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index()
+    rep_stats = pd.concat([box_rep.groupby('representation').payout.agg(['count', 'min', 'median', 'mean', 'max']).reset_index().assign(head='all'), rep_stats])
+    rep_stats['representation'] = pd.Categorical(rep_stats.representation, rep_order)
+    rep_stats = rep_stats.sort_values(['representation', 'head'], key=lambda c: c.map({'all': '0'}).fillna(c) if c.name == 'head' else c)
+    rep_stats['representation'] = rep_stats.representation.astype(str).map(lambda r: rep_name.get(r, r))
+    box_rep.to_csv(ROOT/'E249_box_by_representation.csv', index=False)
     hrows = []
     for fam, models in families:
         for m in models:
@@ -691,7 +717,10 @@ def score(wait):
             'intercept per coin, one alpha tuned on pooled 2024 validation MSE. 19 models: 4 TSFMs (recommended H; A and C from E206, FE from E250), '
             '12 RFF and 3 ROCKET configurations (5-seed means). Points are coloured by family and shaped by head. Reference lines: per-asset historical mean (dotted) '
             'and momentum ridge (dashed).</p><img style="height:150mm" src="E249_box_perasset_vs_fe.png">'
-            + box_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
+            + box_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + '<h2>Payout by representation</h2><p>The same 57 model rows grouped by representation instead of head: RFF (12 configurations '
+            'x 3 heads), ROCKET (3 x 3) and each TSFM with its recommended H (3 heads each: A and C from E206, FE from E250). Points are coloured and shaped by head. '
+            'With 3 points per TSFM, its box only shows the spread across heads.</p><img style="height:150mm" src="E249_box_by_representation.png">'
+            + rep_stats.to_html(index=False, float_format=lambda x: f'{x:.4f}') + ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
             'Rows ordered references, E206 TSFM, RFF, ROCKET, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
             '<h2>Correlation - predictions</h2><p>Each row\'s predictions ranked within date, then correlated over all common test rows '
             '(close to the average within-date Spearman). Full test window. Matrices: E249_corr_payout.csv, E249_corr_predictions.csv.</p>'
