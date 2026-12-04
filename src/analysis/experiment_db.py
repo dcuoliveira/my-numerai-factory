@@ -4395,6 +4395,14 @@ STUDIES["E254"] = {
 }
 
 
+STUDIES["E255"] = {
+ "title":"E249's RFF and ROCKET generators on E247's v2.0 panel: per-asset (C, A) and panel + FE ridge heads",
+ "idea":"User asks to take RFF and ROCKET from E249 as feature generators, with per-asset and panel + FE ridge models, run whatever E249 lacks, and add everything to E247_v20_tsfm_norms.pdf. E249 only ran on momentum3 (E206 panel), so this reruns E249's code unchanged (imported, module globals repointed) on E247's v2.0 panel (crypto/v2.0-e156-frozen, same spine/splits/35-day wall) and E247's common training rows: RFF z=sqrt(2/D)cos(Wx+b) on the 22 v2.0 features - 0.5 (rbf/laplace, bandwidth multiple 1/2 of the median pairwise distance, D 256/1024/4096) and ROCKET (D/2 random causal dilated kernels over each asset's own rows, 23 channels = 22 features + resolved target through D-35, PPV + max over 256 rows, pooled-standardised); 15 configs x 5 seeds x heads C (E206 per-asset design-C dual ridge), A (per-asset dual ridge on own representation), FE (pooled ridge with unpenalised asset fixed effects, within transform, alpha 1e-4..1e8) = 225 fits; predictions averaged over seeds (45 rows). Added reference: per-asset historical mean of final-fit labels. Scored with E247's scorer on the common sample of E247, E254 and E255 rows; NW20 vs the per-asset feature ridge, the panel feature ridge and the asset mean. CPU. OUTSIDE results/metrics: results/reports/crypto/e247_v20_tsfm_norms/random_features/; section appended to E247_v20_tsfm_norms.pdf. Test window already inspected.",
+ "runner":"experiments/e255_v20_random_features.py","prefix":"e255_","scout_prefix":None,
+ "models":["rff","rocket"],"expected_arms":225,"artifact_root":"results/reports/crypto/e247_v20_tsfm_norms/random_features",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

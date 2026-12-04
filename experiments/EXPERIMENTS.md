@@ -3144,3 +3144,23 @@ That gives 33 fits, scored with E247's scorer on the panel rows' common sample. 
 **Launch.** `python3 -m src.cluster run --jobs experiments/e254_e247_panel_fe.jobs` (claim-based fit workers), then `python3 experiments/e254_e247_panel_fe.py score`. The section is appended to `E247_v20_tsfm_norms.pdf`.
 
 **Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/panel_fe/`.
+
+
+### E255: E249's RFF and ROCKET generators on E247's v2.0 panel, with per-asset and panel + FE heads (registered 2026-12-04)
+
+**Request.** "Next take RFF and ROCKET from E249 as feature generators and add them to the pdf report. I want per asset and panel + FE ridge models. If E249 does not have all the results, create and run first. Update E247_v20_tsfm_norms.pdf with everything."
+
+**Design.** E249 ran only on momentum3, so it has no v2.0 results. Its code is imported unchanged and pointed at E247's v2.0 panel (frozen v2.0, same spine, splits and 35-day label wall) and at E247's common training rows. The representations:
+- RFF on the 22 v2.0 features minus 0.5.
+- ROCKET over each asset's own rows: 23 channels, the 22 features plus the resolved target through D-35.
+
+There are 15 configs (rbf and laplace × bandwidth multiples 1 and 2 × D of 256, 1024 and 4096, plus ROCKET at D of 256, 1024 and 4096) and 5 seeds. Each goes through three heads:
+- C: per-asset design-C dual ridge.
+- A: per-asset dual ridge on the asset's own representation.
+- FE: pooled ridge with unpenalised asset fixed effects.
+
+That is 225 fits. Predictions are averaged over seeds, giving 45 rows. A per-asset historical-mean reference is added. Everything is scored with E247's scorer on the common sample of the E247, E254 and E255 rows, with NW20 deltas against the per-asset feature ridge, the panel feature ridge and the asset mean.
+
+**Launch.** `python3 -m src.cluster run --jobs experiments/e255_v20_random_features.jobs` (one CPU job per config), then `python3 experiments/e255_v20_random_features.py score`. The section is appended to `E247_v20_tsfm_norms.pdf`.
+
+**Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/random_features/`.
