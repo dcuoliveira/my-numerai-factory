@@ -4411,6 +4411,14 @@ STUDIES["E256"] = {
 }
 
 
+STUDIES["E251"] = {
+ "title":"Ensembles of E249/E250 rows with every head-C row removed from the candidate pool",
+ "idea":"User asks to add ensembles of the E249 models to the report, removing only the C version from the ensemble trials. Candidates: every scored E249/E250 row whose head is not C -- TSFM A (E206) and FE (E250) for the 4 recommended H, RFF and ROCKET A and FE (5-seed means, 15 configs), the momentum ridge and the per-asset historical mean: 40 rows. Equal-weight average of within-date prediction ranks, scored with E206's CORR/proxy-MMC (matrix_scores, columnwise) on E206's 40,652 common test rows / 297 dates. Pre-specified blends, an exhaustive 2- and 3-member screen (780 + 9,880), and a split-half check (choose the best blend and the best single on the first half of dates, score both on the second half, paired NW20). No refitting. Test window already inspected: in-sample screen rows are upper bounds. Writes OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/E251_*.",
+ "runner":"experiments/e249_rff_momentum3.py score","prefix":"e251_","scout_prefix":None,
+ "models":["rank_blend"],"expected_arms":10660,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

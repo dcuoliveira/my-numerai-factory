@@ -3224,3 +3224,19 @@ A forward-vs-E247 table puts each row's payout on both windows side by side.
 - **TSFM states are not shrunk away under FE, unlike random features.** Their prediction correlation with the per-asset mean is 0.88-0.96, against 1.00 for RFF and ROCKET FE. t0 FE has the highest CORR of any row in E249 (0.1304, against the mean's 0.1229), but lower MMC (0.0601 against 0.0655). So every TSFM FE row still pays below the per-asset mean, by -0.005 for chronos2 and t0 (not significant) and -0.02 for timestral and tabpfnts (t about -2 to -2.7). The pooled TSFM signal adds CORR the meta model already has.
 - **The E249 verdict stands.** No head on any representation beats the per-asset mean on payout. The best pretrained rows, chronos2 FE and t0 FE (0.072-0.073), sit level with the best random-feature A rows and below the mean.
 - Figure `E249_heads_by_model.png` and table `E249_heads_by_model.csv` are in the E249 PDF.
+
+### E251: Ensembles of E249/E250 rows, head-C rows removed from the pool (registered 2026-12-04)
+
+User: "Now add to the report ensembles of the models removing the "C" version only from the ensemble trials".
+
+Candidate pool: every scored E249/E250 row whose head is not C, 40 rows in all.
+- The 4 recommended-H TSFM rows on head A (from E206) and head FE (from E250).
+- RFF and ROCKET on heads A and FE: 15 configs x 2 heads, 5-seed mean predictions.
+- The momentum ridge and the per-asset historical mean.
+
+Ensemble = equal-weight average of within-date prediction ranks, scored with E206's CORR and proxy MMC on E206's common test universe (40,652 rows, 297 dates). It has three parts:
+1. Pre-specified blends.
+2. An exhaustive 2- and 3-member screen (780 + 9,880 blends). This is in-sample on the scored window, so read its top rows as upper bounds.
+3. A split-half check: the best blend and the best single row are chosen on the first 148 dates and scored on the last 149, with a paired NW20 t.
+
+The top blends also get paired NW20 deltas against the per-asset mean and against the best single non-C row. No refitting. Runs inside `python3 experiments/e249_rff_momentum3.py score`, adds a section to `E249_rff_momentum3.pdf`, and writes `results/reports/crypto/e249_rff_momentum3/E251_*.csv`. Host: local.
