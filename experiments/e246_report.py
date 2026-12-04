@@ -246,28 +246,31 @@ def perf():
         pdf.savefig(fig)
         plt.close(fig)
         # Same curves, coloured by model group (loss = line style); plain panel LSTM left out by request.
-        grouped = [(g, c, [t for t in table['tag'] if t.startswith(p)]) for g, c, p in GROUPS]
-        if sum(bool(m) for _, _, m in grouped) > 1:
-            fig, ax = plt.subplots(figsize=(11.7, 7))
-            for g, c, members in grouped:
-                for t in members:
-                    loss = t.rsplit('_', 1)[1]
-                    ax.plot(S[t].index, S[t]['payout'].cumsum(), color=c, ls=LOSS_STYLE[loss], lw=1.6,
-                            label=f'{g} / {loss.upper()}')
-            for t, c in zip(REFS, ('k', 'grey', 'tab:brown')):
-                if t in S:
-                    ax.plot(S[t].index, S[t]['payout'].cumsum(), color=c, ls=(0, (1, 1.5)), lw=1.1, label=LABEL[t])
-            for f in folds[1:]:
-                ax.axvline(pd.Timestamp(f['refit']), color='grey', lw=0.6, ls=':')
-            shade_bears(ax, bears, tw0, tw1)
-            ax.set_xlim(tw0, tw1)
-            ax.set_title('Cumulative payout by model group (colour = group, line style = loss: solid MSE, dashed CORR, '
-                         'dash-dot PAYOUT;\ndotted = references; shaded = BTC-USD bear markets; plain panel LSTM omitted)',
-                         fontsize=10)
-            ax.legend(fontsize=8, ncol=2)
-            ax.grid(alpha=0.3)
-            pdf.savefig(fig)
-            plt.close(fig)
+        for losses, note in (({'mse', 'corr', 'payout'}, 'solid MSE, dashed CORR, dash-dot PAYOUT'),
+                             ({'corr', 'payout'}, 'dashed CORR, dash-dot PAYOUT; MSE-trained LSTMs omitted')):
+            grouped = [(g, c, [t for t in table['tag'] if t.startswith(p) and t.rsplit('_', 1)[1] in losses])
+                       for g, c, p in GROUPS]
+            if sum(bool(m) for _, _, m in grouped) > 1:
+                fig, ax = plt.subplots(figsize=(11.7, 7))
+                for g, c, members in grouped:
+                    for t in members:
+                        loss = t.rsplit('_', 1)[1]
+                        ax.plot(S[t].index, S[t]['payout'].cumsum(), color=c, ls=LOSS_STYLE[loss], lw=1.6,
+                                label=f'{g} / {loss.upper()}')
+                for t, c in zip(REFS, ('k', 'grey', 'tab:brown')):
+                    if t in S:
+                        ax.plot(S[t].index, S[t]['payout'].cumsum(), color=c, ls=(0, (1, 1.5)), lw=1.1, label=LABEL[t])
+                for f in folds[1:]:
+                    ax.axvline(pd.Timestamp(f['refit']), color='grey', lw=0.6, ls=':')
+                shade_bears(ax, bears, tw0, tw1)
+                ax.set_xlim(tw0, tw1)
+                ax.set_title('Cumulative payout by model group (colour = group, line style = loss: ' + note +
+                             ';\ndotted = references; shaded = BTC-USD bear markets; plain panel LSTM omitted)',
+                             fontsize=10)
+                ax.legend(fontsize=8, ncol=2)
+                ax.grid(alpha=0.3)
+                pdf.savefig(fig)
+                plt.close(fig)
         pv = pf.pivot(index='tag', columns='fold', values='payout').reindex(table['tag'])
         pv.index = [LABEL[t] for t in pv.index]
         pc = pf.pivot(index='tag', columns='fold', values='corr').reindex(table['tag'])
