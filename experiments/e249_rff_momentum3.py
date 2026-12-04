@@ -312,6 +312,109 @@ def summary(s):
                 'burn(d)': int((pay < 0).sum())}, n=len(s))
 
 
+# ----------------------------------------------------------------------------- E251: non-C ensembles
+
+def ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shade_bears):
+    """E251: equal-weight within-date rank blends of every non-C row; exhaustive 2-3 screen, pre-specified, split half."""
+    from itertools import combinations
+    from src.analysis.btc_regimes import bear_summary
+    cand = [n for n in ranks.columns if table.loc[n, 'head'] != 'C']
+    K = len(cand); idx = {n: i for i, n in enumerate(cand)}
+    tsfm = [m for m in RECOMMENDED]
+    pre = {'all 40 non-C rows': cand,
+           'TSFM FE (4)': [f'tsfm_{m}_FE' for m in tsfm],
+           'TSFM A (4)': [f'tsfm_{m}_A' for m in tsfm],
+           'TSFM A + FE (8)': [f'tsfm_{m}_{h}' for m in tsfm for h in ['A', 'FE']],
+           'TSFM FE + per-asset mean': [f'tsfm_{m}_FE' for m in tsfm]+['asset_mean'],
+           'TSFM FE + per-asset mean + momentum ridge': [f'tsfm_{m}_FE' for m in tsfm]+['asset_mean', 'momentum_ridge'],
+           'chronos2 FE + t0 FE': ['tsfm_chronos2_FE', 'tsfm_t0_FE'],
+           'RFF A (12)': [n for n in cand if n.startswith('rff') and n.endswith('_A')],
+           'ROCKET A (3)': [n for n in cand if n.startswith('rocket') and n.endswith('_A')],
+           'TSFM FE + RFF A (16)': [f'tsfm_{m}_FE' for m in tsfm]+[n for n in cand if n.startswith('rff') and n.endswith('_A')]}
+    combos = [(i,) for i in range(K)]+list(combinations(range(K), 2))+list(combinations(range(K), 3))
+    labels = [' + '.join(cand[i] for i in c) for c in combos]
+    for name, members in pre.items():
+        combos.append(tuple(sorted(idx[m] for m in members))); labels.append('[pre] '+name)
+    M = np.zeros((K, len(combos)))
+    for j, c in enumerate(combos):
+        M[list(c), j] = 1./len(c)
+    info = base.set_index('row').loc[ranks.index, ['date', TARGET, 'meta_model']]
+    X = ranks[cand].to_numpy(float); day = info.date.to_numpy()
+    corr, mmc, kept = [], [], []
+    for d in np.unique(day):
+        r = np.flatnonzero(day == d)
+        f = np.isfinite(info[TARGET].to_numpy()[r]) & np.isfinite(info.meta_model.to_numpy()[r])
+        if f.sum() < 10:
+            continue
+        c_, m_ = E.matrix_scores(X[r[f]]@M, info[TARGET].to_numpy()[r[f]], info.meta_model.to_numpy()[r[f]])
+        corr.append(np.nan_to_num(c_, nan=0.)); mmc.append(m_); kept.append(d)
+    kept = pd.DatetimeIndex(pd.to_datetime(kept)); assert len(kept) == len(dates) and (kept == pd.DatetimeIndex(dates)).all()
+    corr, mmc = np.array(corr), np.array(mmc); payout = .1*corr+mmc
+    parity = max(float(np.abs(payout[:, idx[n]]-pay[n].to_numpy()).max()) for n in cand)
+    assert parity < 1e-9, parity
+    def stats(j):
+        s = pd.DataFrame(dict(corr=corr[:, j], mmc=mmc[:, j], payout=payout[:, j]), index=kept)
+        return dict(**summary(s), **bear_summary(s, bears))
+    means = payout.mean(0); single = np.array([len(c) == 1 for c in combos])
+    best_single = int(np.argmax(np.where(single, means, -np.inf)))
+    am = idx['asset_mean']
+    def deltas(j):
+        a = newey_west(payout[:, j]-payout[:, am], lag=20); b = newey_west(payout[:, j]-payout[:, best_single], lag=20)
+        return {'dpay vs mean': a[0], 't vs mean': a[1], 'dpay vs best single': b[0], 't vs best single': b[1]}
+    screen = np.flatnonzero(~single & ~np.array([l.startswith('[pre]') for l in labels]))
+    top = screen[np.argsort(-means[screen], kind='stable')[:20]]
+    rows = lambda js: pd.DataFrame([dict(blend=labels[j], size=len(combos[j]), **stats(j), **deltas(j)) for j in js])
+    top_t = rows(top); pre_t = rows([labels.index('[pre] '+n) for n in pre]).sort_values('payout', ascending=False)
+    singles_t = rows([best_single, am])
+    # Split half: choose on the first half of dates, score on the second.
+    h = len(kept)//2; m1, m2 = payout[:h].mean(0), payout[h:].mean(0)
+    pick_b = screen[int(np.argmax(m1[screen]))]; pick_s = int(np.argmax(np.where(single, m1, -np.inf)))
+    split = []
+    for what, j in [('best 2-3 blend on H1', pick_b), ('best single non-C row on H1', pick_s), ('per-asset mean', am)]:
+        split.append(dict(choice=what, blend=labels[j], H1_payout=m1[j], H2_payout=m2[j]))
+    dd, tt = newey_west(payout[h:, pick_b]-payout[h:, pick_s], lag=20)
+    d2, t2 = newey_west(payout[h:, pick_b]-payout[h:, am], lag=20)
+    split_t = pd.DataFrame(split).sort_values('H2_payout', ascending=False)
+    for t_, f in [(top_t, 'E251_top_blends.csv'), (pre_t, 'E251_prespecified.csv'), (split_t, 'E251_split_half.csv')]:
+        t_.to_csv(ROOT/f, index=False)
+    pd.DataFrame({'blend': labels, 'size': [len(c) for c in combos], 'payout': means, 'corr': corr.mean(0), 'mmc': mmc.mean(0)}
+                 ).sort_values('payout', ascending=False).to_csv(ROOT/'E251_all_blends.csv', index=False)
+    # Figure: top-3 in-sample blends, best pre-specified, split-half pick, best single, per-asset mean.
+    best_pre = labels.index(pre_t.blend.iloc[0])
+    lines = [(top[0], '-', 2.2), (top[1], '-', 1.6), (top[2], '-', 1.2), (best_pre, '-.', 1.6), (pick_b, '--', 1.6),
+             (best_single, ':', 1.6), (am, ':', 1.2)]
+    fig, ax = plt.subplots(figsize=(15, 8), layout='constrained'); seen = set()
+    for (j, ls, lw), col in zip(lines, plt.get_cmap('tab10').colors):
+        if j in seen:
+            continue
+        seen.add(j); ax.plot(kept, payout[:, j].cumsum(), ls=ls, lw=lw, color=col, label=f'{labels[j]}  ({means[j]:.4f})')
+    shade_bears(ax, bears, kept.min(), kept.max()); ax.axvline(kept[h], color='grey', lw=.8)
+    ax.set(title='E251 non-C rank blends: cumulative payout (grey line = split-half boundary; shaded = BTC-USD bear markets)',
+           xlabel='Date', ylabel='Cumulative payout'); ax.grid(alpha=.2)
+    ax.legend(loc='upper center', bbox_to_anchor=(.5, -.08), ncol=1, fontsize=8)
+    fig.savefig(ROOT/'E251_ensembles_cumulative_payout.png', dpi=160); plt.close(fig)
+    cols = ['blend', 'size', 'corr', 'mmc', 'payout', 'p.sharpe', 'dd(pay)', 'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn(d)',
+            'dpay vs mean', 't vs mean', 'dpay vs best single', 't vs best single']
+    ren = {'bear_payout_sharpe': 'bear p.sharpe', 'bear_payout_maxdd': 'bear dd(pay)'}
+    tab = lambda t_: t_[cols].rename(columns=ren).to_html(index=False, float_format=lambda x: f'{x:.4f}')
+    html = ('<h2>E251 - ensembles without head C</h2><p>Candidate pool: the '+str(K)+' rows whose head is not C (TSFM A and FE, RFF and ROCKET '
+            'A and FE as 5-seed means, the momentum ridge, the per-asset mean). Blend = equal-weight average of within-date prediction ranks, '
+            f'scored on the same common rows and dates (single rows reproduce the table to {parity:.1e}). '
+            f'{len(screen):,} exhaustive 2- and 3-member blends plus {len(pre)} pre-specified. '
+            f'Best single non-C row: {labels[best_single]} ({means[best_single]:.4f}). dpay / t: paired NW20 against the per-asset mean and against that best single. '
+            'The screen ranks on the window it is scored on, so its top rows are upper bounds; the split-half check is the number to read.</p>'
+            '<h3>Split half (choose on the first half of dates, score on the second)</h3>'
+            + split_t.to_html(index=False, float_format=lambda x: f'{x:.4f}')
+            + f'<p>H2 paired NW20: chosen blend minus chosen single {dd:+.4f} (t {tt:+.2f}); chosen blend minus per-asset mean {d2:+.4f} (t {t2:+.2f}).</p>'
+            '<h3>Pre-specified blends, by payout</h3>'+tab(pre_t)
+            + '<h3>Top 20 of the exhaustive 2-3 member screen (in-sample), by payout</h3>'+tab(top_t)
+            + '<h3>Cumulative payout</h3><img style="width:100%" src="E251_ensembles_cumulative_payout.png">')
+    summary_out = dict(K=K, screen=len(screen), parity=parity, best_single=labels[best_single], top=labels[top[0]], top_payout=float(means[top[0]]),
+                       split_blend=labels[pick_b], split_single=labels[pick_s], h2_blend=float(m2[pick_b]), h2_single=float(m2[pick_s]),
+                       h2_mean=float(m2[am]), h2_t_vs_single=float(tt), h2_t_vs_mean=float(t2))
+    return html, summary_out, pre_t, top_t, split_t
+
+
 def score(wait):
     jobs = [f'{c}_{h}_s{s}' for c in CONFIGS for h in HEADS for s in SEEDS]
     while wait:
@@ -511,6 +614,7 @@ def score(wait):
                                            fontsize=4, color='w' if abs(v) > .6 else 'k')
         fig.colorbar(im, ax=ax, shrink=.6); ax.set_title(title+'; lines separate group x head blocks')
         fig.savefig(ROOT/fname, dpi=170); plt.close(fig)
+    ens_html, ens_summary, ens_pre, ens_top, ens_split = ensembles(table, meta, ranks, base, dates, pay, bears, newey_west, plt, shade_bears)
     # HTML -> PDF
     cols = ['label', 'group', 'head', 'corr', 'mmc', 'c.sharpe', 'dd(corr)', 'payout', 'p.sharpe', 'dd(pay)',
             'bear_payout_sharpe', 'bear_payout_maxdd', 'calmar', 'burn(d)', 'n', 'seed_payout_sd', 'alpha_boundary', 'dpay_vs_momentum', 't_vs_momentum']
@@ -557,7 +661,7 @@ def score(wait):
             'A-C and FE-C: paired NW20 daily-payout delta against the same model\'s head C; FE-mean: against the per-asset historical mean.</p>'
             '<img style="width:100%" src="E249_heads_by_model.png">'
             + heads_table.to_html(index=False, float_format=lambda x: f'{x:.4f}') +
-'<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
+ens_html + '<h2>Correlation - daily payout</h2><p>Pearson correlation of the per-date payout series, every row, on the common test dates. '
             'Rows ordered references, E206 TSFM, RFF, ROCKET, then head, then payout.</p><img style="height:180mm" src="E249_corr_payout.png">'
             '<h2>Correlation - predictions</h2><p>Each row\'s predictions ranked within date, then correlated over all common test rows '
             '(close to the average within-date Spearman). Full test window. Matrices: E249_corr_payout.csv, E249_corr_predictions.csv.</p>'
@@ -572,6 +676,8 @@ def score(wait):
     show = ['group', 'head', 'corr', 'mmc', 'payout', 'p.sharpe', 'dd(pay)', 'calmar', 'burn(d)', 'n', 'dpay_vs_momentum', 't_vs_momentum']
     print(table[show].to_string(float_format=lambda x: f'{x:.4f}'))
     print(piv.to_string())
+    show = ['blend', 'size', 'corr', 'mmc', 'payout', 'p.sharpe', 'dd(pay)', 'calmar', 'dpay vs mean', 't vs mean', 'dpay vs best single', 't vs best single']
+    print(ens_split.to_string(index=False)); print(ens_pre[show].to_string(index=False)); print(ens_top[show].head(10).to_string(index=False)); print(ens_summary)
 
 
 # ----------------------------------------------------------------------------- E250: FE head on E206 TSFM states

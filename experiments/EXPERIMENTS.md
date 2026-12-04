@@ -3240,3 +3240,9 @@ Ensemble = equal-weight average of within-date prediction ranks, scored with E20
 3. A split-half check: the best blend and the best single row are chosen on the first 148 dates and scored on the last 149, with a paired NW20 t.
 
 The top blends also get paired NW20 deltas against the per-asset mean and against the best single non-C row. No refitting. Runs inside `python3 experiments/e249_rff_momentum3.py score`, adds a section to `E249_rff_momentum3.pdf`, and writes `results/reports/crypto/e249_rff_momentum3/E251_*.csv`. Host: local.
+
+**Findings (2026-12-04).** 40 candidates, 10,660 exhaustive blends plus 10 pre-specified, scored on 297 dates. Single rows reproduce the E249 table to 1.9e-16. Paired NW20 deltas.
+- **No blend reliably beats the per-asset mean (0.0778).** The best pre-specified blend, all 40 non-C rows, pays 0.0794 (t +0.36 against the mean). The best in-sample 3-member blend, momentum ridge + RFF laplace bw1 D256 A + any RFF FE row, pays 0.0838 (t +0.97). That is an upper bound, and its top 20 are the same blend with interchangeable FE rows, which are all about the mean.
+- **The split-half check reverses the screen.** On the first 148 dates the best blend was momentum ridge + RFF laplace bw1 D256 A + ROCKET D256 A (H1 0.108), and the best single row was the momentum ridge (H1 0.101). On the last 149 dates they pay 0.048 and 0.037, while the per-asset mean, never chosen on H1 (0.075), pays 0.081. Chosen blend minus chosen single: +0.0106 (t +1.51). Chosen blend minus mean: -0.0327 (t -4.45). Picking by recent payout chases the momentum regime and then loses.
+- **TSFM blends hurt.** TSFM FE (4) pays 0.0650 and TSFM A + FE (8) pays 0.0634, both below the mean (t -1.9 and -2.1). Adding the mean to the TSFM FE rows still leaves 0.0683 (t -1.85).
+- Verdict: no ensemble improves on the per-asset mean. Equal-weighting everything is the only blend that ties it.
