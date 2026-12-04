@@ -4387,6 +4387,14 @@ STUDIES["E253"] = {
 }
 
 
+STUDIES["E254"] = {
+ "title":"E247 rerun on a pooled panel ridge with asset fixed effects: 32 TSFM x standardization heads + the v2.0 feature ridge, then E253's ensembles",
+ "idea":"User asks to run everything in the E247 report on a ridge panel + FE basis and update the PDF. Same frozen E247 states, standardizations (8), rolling-window choice (63/126/252 for rolling, 126 otherwise), splits, label wall and common training rows; only the head changes: instead of one design-C dual ridge per asset, ONE pooled ridge per (TSFM, standardization) on each row's OWN standardized H (design C would give every row of a date identical features), with an unpenalised asset fixed effect via the within transform (E249/E250 pooled_fe: demean H and target by the asset's fit-row means, assets with >=60 fit rows). alpha from logspace(-4,8,49) and window on POOLED 2024 validation MSE, fresh final fit on final_fit rows. Baseline: the same pooled FE ridge on the 22 v2.0 features (per-asset z-scored as in E247's feature ridge). 33 fits, CPU. Scored with E247's scorer on the panel rows' common sample; paired NW20 vs the panel feature ridge and vs the per-asset E247 twin on the intersection; per-norm 4-TSFM average plot + correlation; E253's 511 rank blends of the 9 panel elements with a split half. OUTSIDE results/metrics: results/reports/crypto/e247_v20_tsfm_norms/panel_fe/; section appended to E247_v20_tsfm_norms.pdf. Test window already inspected by E247/E253.",
+ "runner":"experiments/e254_e247_panel_fe.py","prefix":"e254_","scout_prefix":None,
+ "models":["timestral","t0","chronos2","tabpfnts","feature_ridge"],"expected_arms":33,"artifact_root":"results/reports/crypto/e247_v20_tsfm_norms/panel_fe",
+}
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 

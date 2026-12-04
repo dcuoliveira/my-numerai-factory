@@ -3123,3 +3123,24 @@ Every non-empty subset is an ensemble: 511 combinations of 1 to 9 elements. Each
 - **The ranking does not persist.** Choosing on the first 148 dates picks robust + l2 + feature ridge (first half 0.113). On the last 149 dates it ranks 282 of 511 and pays 0.0249, below the feature ridge's 0.0273 (t -0.15). The Spearman correlation of first- and second-half payout across blends is -0.17. Only rolling pays more in the second half than the first (0.062 -> 0.081); every other element, the feature ridge included, roughly halves.
 
 **Verdict: PROMISING, not established.** The rolling-standardized 4-TSFM average plus the feature ridge is the one structure that holds across the table, but the edge over rolling alone is t +0.70, and the blend choice fails the split half. Only a forward test on unseen dates could confirm it.
+
+
+### E254: E247 on a pooled panel ridge with asset fixed effects (registered 2026-12-04)
+
+**Request.** "Run everything on a ridge panel + FE basis and update the pdf with results". "Everything" means everything in E247_v20_tsfm_norms.pdf.
+
+**Design.** E247's frozen states, 8 standardizations, rolling-window choice, splits, label wall and common training rows are all kept. Only the head changes:
+- E247 fits one design-C dual ridge per asset.
+- E254 fits one pooled ridge per TSFM × standardization, on each row's own standardized H, with an unpenalised asset fixed effect. The fixed effect is the within transform of E249/E250's pooled_fe; assets need at least 60 fit rows.
+- Design C is dropped, because in a pooled model it would give every row of a date identical features.
+- alpha (logspace(-4, 8, 49)) and the rolling window (63/126/252) are chosen on pooled 2024 validation MSE, followed by a fresh final fit.
+- Baseline: the same pooled FE ridge on the 22 per-asset z-scored v2.0 features.
+
+That gives 33 fits, scored with E247's scorer on the panel rows' common sample. Reported:
+- NW20 paired deltas against the panel feature ridge, and against the per-asset E247 twin on the intersection of the two samples.
+- The per-norm 4-TSFM average plot and its correlation matrix.
+- E253's 511 rank blends of the 9 panel elements, with the split half.
+
+**Launch.** `python3 -m src.cluster run --jobs experiments/e254_e247_panel_fe.jobs` (claim-based fit workers), then `python3 experiments/e254_e247_panel_fe.py score`. The section is appended to `E247_v20_tsfm_norms.pdf`.
+
+**Outputs.** `results/reports/crypto/e247_v20_tsfm_norms/panel_fe/`.
