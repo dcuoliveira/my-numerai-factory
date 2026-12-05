@@ -1,0 +1,6 @@
+# E260: panel LSTM + EITHER asset FE OR learnable embeddings, CORR/PAYOUT, 1000 epochs / patience 1000; GPU workers sharing a lock-file queue.
+# python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e260_lstm_panel_fe_1k.jobs
+cores=1 ram=16 gpu=1 name=e260_w0 -- python3 -u experiments/e260_lstm_panel_fe_1k.py worker
+cores=1 ram=16 gpu=1 name=e260_w1 -- python3 -u experiments/e260_lstm_panel_fe_1k.py worker
+cores=1 ram=16 gpu=1 name=e260_w2 -- python3 -u experiments/e260_lstm_panel_fe_1k.py worker
+cores=1 ram=16 gpu=1 name=e260_w3 -- python3 -u experiments/e260_lstm_panel_fe_1k.py worker

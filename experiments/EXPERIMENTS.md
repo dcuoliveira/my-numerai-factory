@@ -3300,3 +3300,14 @@ Smoke: FE-only at init equals the E248 Transformer as one shared block (same see
 
 Launch: `python3 experiments/e259_transformer_panel_fe.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e259_transformer_panel_fe.jobs`, then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`. Host: GPU workers on deepfour / deepfive / deepsix.
 Output: `results/reports/crypto/e259_transformer_panel_fe/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
+
+### E260: Panel LSTM with EITHER asset FE OR learnable asset embeddings, CORR / PAYOUT, 1000 epochs / patience 1000 (registered 2026-12-05)
+
+User: "queue the same lstm or transformer x corr or payout x FE or embed but set epochs to 10000 and patience to 10000", then "launch E259 now using 1000 epochs and 1000 patience" and "Yes, queue LSTM". At 10,000 / 10,000 a unit would take 4-10 GPU-days, so the user's 1000 / 1000 applies to both. E259 is the Transformer half; this is the LSTM half.
+
+Design: E251's panel LSTM, unchanged except training length: arms `panelfe` (per-asset logit bias, init 0) and `panelemb` (8-dim learnable embedding at every step), losses CORR and PAYOUT, max 1000 epochs with patience 1000 (E251: 150 / 15). Selection therefore runs all 1000 epochs and keeps the best validation epoch, then refits on train+val for that count. 48 units, tags `lstm1k_<arm>_<loss>`. Smoke: install sets root, 1000 / 1000 and 48 units; 2 fold-3 epochs per arm train (FE-only and embedding-only nets as in E251).
+
+Expected cost: about 30-45 s per epoch with snapshots and up to 2,000 epochs per unit, so 15-25 GPU-hours per unit. Sharing 3 GPUs with E259 (one worker per GPU host, other sessions' jobs permitting), roughly 10-14 days for both.
+
+Launch: `python3 experiments/e260_lstm_panel_fe_1k.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e260_lstm_panel_fe_1k.jobs` as GPU slots free, then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`.
+Output: `results/reports/crypto/e260_lstm_panel_fe_1k/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.

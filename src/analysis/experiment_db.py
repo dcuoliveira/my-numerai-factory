@@ -4433,6 +4433,13 @@ STUDIES["E259"] = {
  "models":["tf_panelfe_corr","tf_panelfe_payout","tf_panelemb_corr","tf_panelemb_payout"],"expected_arms":4,"artifact_root":"results/reports/crypto/e259_transformer_panel_fe",
 }
 
+STUDIES["E260"] = {
+ "title":"Panel LSTM with EITHER asset FE OR learnable asset embeddings, CORR / PAYOUT, 1000 epochs / patience 1000",
+ "idea":"User asks to queue the LSTM counterpart of E259: E251's panel LSTM with either a per-asset logit bias (panelfe) or an 8-dim learnable asset embedding (panelemb), CORR and PAYOUT losses, trained up to 1000 epochs with patience 1000 (E246/E251: 150 / 15), so selection runs all 1000 epochs and keeps the best validation epoch, then refits on train+val for that count. Same dataset (crypto/v2.0-e205-ts-momentum3), folds, walls, batches, 3 seeds rank-averaged. 2 arms x 2 losses x 4 folds x 3 seeds = 48 units, 4 portfolios, tags lstm1k_<arm>_<loss>. GPU workers sharing the 3 usable GPUs with E259. OUTSIDE results/metrics: results/reports/crypto/e260_lstm_panel_fe_1k/ (prepared arrays/refs symlinked from E246); published into E246 fits/ and reported in E246_performance.pdf / E246_training_diagnostics.pdf. Development-only, as E246.",
+ "runner":"experiments/e260_lstm_panel_fe_1k.py","prefix":"e260_","scout_prefix":None,
+ "models":["lstm1k_panelfe_corr","lstm1k_panelfe_payout","lstm1k_panelemb_corr","lstm1k_panelemb_payout"],"expected_arms":4,"artifact_root":"results/reports/crypto/e260_lstm_panel_fe_1k",
+}
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
