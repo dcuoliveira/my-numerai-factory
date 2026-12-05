@@ -3231,6 +3231,32 @@ A forward-vs-E247 table puts each row's payout on both windows side by side.
 
 **Parity rule amended (2026-12-04, before any forward fit was run or scored).** Chronos-2, t0 and Timestral passed the strict state-parity bar: max relative difference below 1e-2, measured 1.6e-4..4.4e-4. TabPFN-TS missed it at 1.29e-2. Three of 275 assets were over the bar; the median overlap row is bit-identical, and the minimum cosine to the stored state is 0.9984. That is run-to-run GPU nondeterminism in a few rows, not a different extractor. The gate in `experiments/e256_forward.py` now also accepts a "tolerant" pass: every overlap row has cosine >= 0.995 and at most 2% of assets are over the strict bar. Each `MERGED.json` records which rule passed. TabPFN-TS v2.0 passed as tolerant. The momentum3 panel's `PREPARED.json` also lacked the `panel_hash` the extractor stamps, so the first momentum3 extraction died at start; it was fixed and relaunched at 14:21.
 
+**Run notes.** On 2026-12-04 the v2.0 fits were spread over 5 hosts (`fit-worker`, claim-shared), up from the orchestrator's 3 cores. Three fits then sat overnight under claims left by the orchestrator processes that were SIGKILLed when `src.cluster stop` timed out. They were rerun on 2026-12-05 with `fit-worker --take-over`. The run completed 2026-12-05 07:09.
+
+**Findings (2026-12-05, all fits complete).** Forward window 2026-02-20..2026-11-03: 183 dates, 20-day label, bear dates 2026-05-10..06-30 (37). Paired NW20.
+
+- **E247's ranking does not carry forward.** Across the 33 E247 rows on the common 23,822 rows, the Spearman correlation between the forward rank and the E247 rank is -0.14.
+  - E247's leaders collapse: t0 rolling 0.0608 -> 0.0320, chronos2 rolling 0.0607 -> 0.0063, and the v2.0 feature ridge 0.0530 -> -0.0053.
+  - The forward top rows are the per-row norms E247/E245 had ranked worst: tabpfnts dim 0.0459 (E247 rank 30, t +2.62 vs feature ridge), timestral l2 0.0431 (rank 24), timestral dim_center 0.0423.
+  - Every TSFM row beats the feature ridge forward, mostly because the feature ridge itself fell below zero.
+- **E253's in-sample ensemble picks fail forward.** The top 5 blends on E247's window (rolling + feature ridge combinations, about 0.078) pay 0.014-0.016 forward, ranking 461-484 of 511. Spearman over all 511 blends is -0.56. This is the split-half failure E253 already flagged, now confirmed out of sample.
+- **The pooled panel + FE head is the one result that holds.** E254 on its 28,769-row common sample:
+  - rolling is again the best norm for all four TSFMs: timestral 0.0570, t0 0.0550, tabpfnts 0.0531, chronos2 0.0514;
+  - each beats the panel FE feature ridge (0.0244) at t +1.9..+2.4, with sharpe.p 0.92-1.01.
+  - Paired against the per-asset head on the same rows, FE wins for every rolling row (chronos2 +0.039, t +4.49; the others +0.014..+0.016, t +1.3..+1.9). It loses for the per-row norms (l2/dim/dim_center, -0.008..-0.016, t about -0.5).
+- **The per-asset historical mean is no longer unbeaten (E255).** On the 23,822-row sample the asset mean pays 0.0418. t0 rolling FE 0.0468 and chronos2 rolling FE 0.0457 sit above it, by +0.0049 (t +0.73) and +0.0038 (t +0.63), which is not significant. RFF and ROCKET stay below it under every head: best RFF 0.0332 (per-asset A), ROCKET at most 0.0187.
+- **Momentum3 inputs still beat v2.0 inputs, and the momentum3 feature ridge is the best row in the report.** Recommended norms, intersection 19,994 rows / 182 dates:
+  - E206 momentum3 feature ridge 0.0751 (sharpe.p 1.02, bear p.sharpe 3.00);
+  - E206 momentum3 TSFM rows 0.036-0.057;
+  - each v2.0 TSFM row is below its momentum3 twin by 0.012-0.029 (t -0.8..-2.04);
+  - the v2.0 feature ridge is below the momentum3 one by -0.086 (t -2.80).
+
+**Verdict.** No E247 selection survives the forward window: neither norm, nor single row, nor ensemble. What does carry over is structural:
+- rolling-standardized states through a pooled FE head;
+- momentum3 over v2.0 inputs.
+
+The best forward signal is the plain momentum3 feature ridge, not any TSFM representation. PDF `results/reports/crypto/e256_v20_tsfm_forward/E256_v20_tsfm_forward.pdf`.
+
 **Findings (2026-12-04, 4/4 fits, none at the alpha edge; chosen alpha 1e6..5.6e6).** Payout on E206's 297 common test dates, 20-day label. Deltas are paired NW20.
 
 | TSFM | payout C | payout A | payout FE | A-C (t) | FE-C (t) | FE - per-asset mean (t) |
