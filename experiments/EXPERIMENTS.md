@@ -3358,3 +3358,28 @@ Output: `results/reports/crypto/e260_lstm_panel_fe_1k/`; reported in `results/re
 **Launch.** `E247_VARIANT=full python3 experiments/e261_full_sample.py` (build, then score E247, E253, E254, E255, E247), run locally.
 
 **Outputs.** `results/reports/crypto/e261_v20_tsfm_full/`, PDF `E261_v20_tsfm_full.pdf`.
+
+**Findings (2026-12-05).** 480 dates. 182 bear dates: 2025-01-22..04-08, 2025-10-06..2026-02-05 and 2026-05-10..06-30. Paired NW20. 71,517 common rows for the per-asset section.
+
+- **Per-asset design C (E247 rows).**
+  - Leaders: t0 rolling 0.0498 (sharpe.p 0.66) and timestral rolling 0.0486 (0.71), then the TabPFN-TS robust/asset/pooled rows at about 0.0454.
+  - Against the v2.0 feature ridge (0.0308), every gain is under |t| 1.4.
+  - By the 4-TSFM average, rolling is the best norm (0.0450). The per-row norms are worst (dim 0.0220, dim_center 0.0226).
+  - The full ranking is mostly E247's, since its window is 297 of the 480 dates. The two parts' rankings disagree: Spearman between the E247 window and the forward window is -0.14.
+- **E253 blends.** Best: rolling + l2 at 0.0559 (t +2.06 vs feature ridge), barely above rolling alone (0.0558, +0.0001 over its best member). The split-half check fails: H1 0.077, H2 0.035. E247's top 5 picks pay 0.0537-0.0544 on the full window, ranking 19-34 of 511.
+- **E254 panel + FE is the strongest TSFM head over the full window.**
+  - Rolling rows: timestral 0.0657 (sharpe.p 0.89, maxdd 1.21), t0 0.0634, chronos2 0.0614, tabpfnts 0.0598.
+  - Against the panel FE feature ridge (0.0484): t +1.7..+2.4.
+  - Against the per-asset head on the same rows, FE wins for every rolling row by +0.012..+0.020 (t +1.6..+2.7).
+- **The per-asset historical mean (E255) ties the best TSFM row.**
+  - On 71,517 rows the mean pays 0.0622 (sharpe.p 0.83). t0 rolling FE pays 0.0622 (t -0.01) and chronos2 rolling FE 0.0602 (t -0.38).
+  - Every RFF/ROCKET row is below it; best RFF FE 0.0504 (t -1.72).
+- **Momentum3 inputs beat v2.0 inputs over the full window.** 479 dates.
+  - The E206 momentum3 feature ridge is the best row in the report at 0.0718.
+  - E206 TSFM rows 0.054-0.061.
+  - Each v2.0 TSFM row is below its momentum3 twin by 0.012-0.026 (t -1.05..-3.37); the v2.0 feature ridge is -0.048 below (t -2.81).
+
+**Verdict.** Full sample, which mixes an inspected window with a clean one:
+- Momentum3 feature ridge > per-asset mean ≈ best panel FE TSFM rows (rolling) > per-asset design-C TSFM rows > v2.0 feature ridge.
+- Rolling standardization is the one norm choice that is best on the full window and best under FE on both parts.
+- No TSFM representation beats the per-asset intercept over 480 dates.
