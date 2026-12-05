@@ -3405,3 +3405,22 @@ Scoring uses E247's scorer (E150 `matrix_scores`) on equal-weight per-date rank 
 - As the honest check, the same search runs on E247's window only (2025-01-01..2026-02-19). Its top picks and the best standalone chosen there are then read on E256's forward window (2026-02-20..2026-11-03).
 
 **Outputs.** `results/reports/crypto/e262_v20_representations/`, PDF `E262_v20_representations.pdf`.
+
+**Findings (2026-12-05).** 112 rows on 71,517 asset-dates / 480 dates. Beam 100, run in 16 minutes on dostoievski (9 cores). Paired NW20.
+
+- **Standalone.**
+  - Timestral rolling · FE 0.0646 (sharpe.p 0.92) is the only row above the per-asset historical mean (0.0622), at +0.0024, t +0.54.
+  - Then t0 rolling · FE 0.0622, Chronos-2 rolling · FE 0.0602 and TabPFN-TS rolling · FE 0.0562.
+  - Best RFF: laplace bw1 D1024 · FE, 0.0504. Best per-asset C row: t0 rolling, 0.0498.
+- **By group (median).** Timestral 0.047, TabPFN-TS 0.042, t0 0.042, RFF 0.038, Chronos-2 0.037, feature ridge 0.036, ROCKET 0.013. Each TSFM's maximum comes from its rolling · FE row.
+- **By H standardization (TSFM rows, both heads).** rolling is clearly best (median 0.053). asset, pooled, cross_section and robust are level (about 0.041). l2 is 0.040; dim and dim_center are worst (0.035-0.037, with the lowest minima).
+- **Ensembles chosen on the full window (in-sample).** The best payout by size flattens after k=5: 0.0646, 0.0647, 0.0656, 0.0669, 0.0678, then 0.0678-0.0679 up to k=10. The best 10-member blend pays 0.0679 (sharpe.p 0.94), only +0.0033 over the best standalone (t +0.56). The core is Timestral rolling · FE + asset mean + t0 rolling · C + rff_laplace_bw1_d256 · A + a per-row-norm C row (TabPFN-TS dim_center).
+- **Honest check.**
+  - The same search on E247's window picks 9-10 member blends paying about 0.0838 there.
+  - Read on the forward window, they pay 0.029-0.033, below the standalone chosen the same way (the per-asset mean: 0.0418 forward), at -0.009..-0.013, t -1.0..-1.5.
+  - Hindsight best forward standalone: Timestral rolling · FE, 0.0496.
+
+**Verdict.**
+- No ensemble beats the best single representation by a measurable margin.
+- Ensembles chosen in sample lose out of sample.
+- The one robust structural result is rolling-standardized TSFM states through the panel + FE head. Timestral is its best case, about level with the per-asset mean.
