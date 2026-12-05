@@ -159,6 +159,8 @@ def tabnet_fit(key, cfg, X, y, Xv=None, yv=None, n=None, device='cpu'):
                         verbose=0, device_name=device)
     bs = int(min(cfg['batch'], len(X))); vbs = int(min(128, bs))
     Xs = ((X-mu)/sd).astype(np.float32); ys = (y-ym).reshape(-1, 1).astype(np.float32)
+    if len(Xs) % bs == 1:  # a 1-row last batch breaks BatchNorm in training; drop the oldest row
+        Xs, ys = Xs[1:], ys[1:]
     if n is None:
         m.fit(Xs, ys, eval_set=[(((Xv-mu)/sd).astype(np.float32), (yv-ym).reshape(-1, 1).astype(np.float32))],
               eval_metric=['mse'], max_epochs=MAX[key], patience=PATIENCE[key], batch_size=bs, virtual_batch_size=vbs,
