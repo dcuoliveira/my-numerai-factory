@@ -14,7 +14,8 @@ Losses: CORR (minus per-date Pearson) and PAYOUT (minus per-date 0.1*Pearson + M
 Asset slots come from the rows of the phase being trained; assets absent from it use slot 0
 (zero, no gradient). Everything else is E246's own code, imported: data
 (crypto/v2.0-e205-ts-momentum3), walls, folds, 4-date batches, objectives, Adam lr 1e-3 with no
-weight decay, early stopping (max 150, patience 15), refit on train+val, diagnostics snapshots,
+weight decay, early stopping (here max 1000 epochs, patience 1000, at the user's request; E246
+uses 150 / 15), refit on train+val, diagnostics snapshots,
 the lock-file worker and the 3-seed rank average.
 
     python3 experiments/e259_transformer_panel_fe.py link
@@ -45,6 +46,7 @@ E.ROOT, E.build_net, E.units, E.Snap.grads, E.variant_rows = (E246_ROOT, _E246['
                                                               _E246['grads'], _E246['variant_rows'])
 
 ROOT = REPO / 'results/reports/crypto/e259_transformer_panel_fe'
+MAX_EPOCHS, PATIENCE = 1000, 1000     # user: 1000 epochs, patience 1000 (E246 uses 150 / 15)
 EMB_DIM = 8
 ARMS = {'panelfe': (True, False), 'panelemb': (False, True)}   # (fe, emb)
 LOSSES = ['corr', 'payout']
@@ -113,6 +115,7 @@ def build_net(n_assets, n_in=33, emb=EMB_DIM, use_fe=True, use_emb=True):
 def install():
     """Point E246's module at E259: root, units, network, per-phase asset slots, gradients."""
     E.ROOT = ROOT
+    E.MAX_EPOCHS, E.PATIENCE = MAX_EPOCHS, PATIENCE
     E.units = units
     E.variant_rows = variant_rows
     E.Fit.predict.__defaults__ = (2048,)
