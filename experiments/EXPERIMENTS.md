@@ -3521,3 +3521,16 @@ Boxplots:
 Momentum3 has no clean forward window, so the honest check runs the beam search on the first half of the dates and reads the picks on the second.
 
 Runner `experiments/e266_e249_report.py`, deepfour. Outputs go to `results/reports/crypto/e249_rff_momentum3/` (E266_* tables and figures). The new layout replaces `E249_rff_momentum3.pdf`. The old E249 scorer page now writes `E249_rff_momentum3_legacy.html`.
+
+**Findings (2026-12-05).** 101 rows, 40,652 asset-dates, 297 dates (H1 148 + H2 149). Beam 100, 8 minutes on deepfour (9 cores). Singletons reproduce E206's `daily_scores` and the E249 table to 1e-9. Paired NW20.
+- **Standalone.** TabNet FE on RFF rbf leads (0.0785), then 11 RFF ridge FE rows at 0.0778-0.0784, all within +0.0007 of the per-asset mean (0.0778). The best TSFM row is t0 rolling · ridge FE (0.0732).
+- **Boxplot medians.**
+  - By head: panel + FE 0.076 >> per-asset A 0.049 ≈ C 0.050 >> panel + EMB -0.001.
+  - By learner: LightGBM 0.061, ridge 0.065 (with the widest spread), TabNet 0.052, MLP 0.025.
+  - Learner x head on the same six representations: ridge FE 0.073, TabNet FE 0.070, LightGBM FE 0.068, MLP FE 0.064, ridge C 0.060. On A: LightGBM 0.054 > TabNet 0.045 > ridge 0.041 > MLP 0.025.
+  - By group: RFF 0.066, Chronos-2 0.059, t0 0.054, Timestral 0.050, TabPFN-TS 0.037, ROCKET 0.028.
+  - Width: RFF is flat in D, with laplace slightly ahead of rbf; ROCKET falls past D = 256.
+  - H standardization on momentum3 (E206 per-asset ridge): all six are level (medians 0.042-0.049). Unlike v2.0 (E262), rolling does not stand out here.
+- **Ensembles chosen on the full window (in-sample).** Payout rises with size and flattens past k = 8: 0.0785, 0.0832, 0.0857, 0.0867, 0.0876, 0.0891, 0.0898, 0.0903 and 0.0904 at k = 10 (sharpe.p 1.09). That is +0.012 over the best standalone, t +1.71, below the |t| ≥ 2 bar. The blends mix per-asset C / A rows (TSFM, RFF, ROCKET) with one FE row, so they buy diversification.
+- **Honest check (H1 -> H2).** The H1 search picks 10-member blends paying 0.118 on H1. On H2 they pay 0.044-0.046, against 0.081 for the per-asset mean (-0.035, t -5.4). The H1 standalone (momentum ridge) pays 0.037 on H2. Ensemble selection does not survive out of sample.
+- Verdict: **NO IMPROVEMENT.** The per-asset mean and the FE heads that collapse onto it remain the robust result.
