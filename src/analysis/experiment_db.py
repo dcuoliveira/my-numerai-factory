@@ -4459,3 +4459,11 @@ STUDIES["E262"] = {
  "runner":"experiments/e262_v20_representations.py (E247_VARIANT=full)","prefix":"e262_","scout_prefix":None,
  "models":["chronos2","t0","timestral","tabpfnts","ridge","rff","rocket","rank_blend"],"expected_arms":112,"artifact_root":"results/reports/crypto/e262_v20_representations",
 }
+
+
+STUDIES["E263"] = {
+ "title":"Covariate shift from live covariates: live-vs-train parity, universe drift, dependence-structure drift and adversarial validation, tied to realized payout",
+ "idea":"User asks to explore ways to use live covariates to measure covariate shift in Numerai Crypto. Per-date rank binning fixes every feature's marginal (5/20/50/20/5), so shift can only appear in (a) feed parity -- live_history vs train.parquet on the overlapping (symbol,date) cells, (b) the universe -- symbols, tenure, NaN/neutral rates, (c) the joint law -- per-date Spearman matrix distance and pairwise co-binning, (d) adversarial validation -- a domain classifier live-window vs trailing train window, with the historical window-vs-window AUC as its null. Each historical metric is then correlated with realized per-period payout of a deployed slot to ask whether it warns of degradation. Analysis only, no model fits for submission. Writes OUTSIDE results/metrics: results/reports/crypto/e263_covariate_shift/.",
+ "runner":"experiments/e263_covariate_shift.py","prefix":"e263_","scout_prefix":None,
+ "models":["lgb_domain_classifier"],"expected_arms":0,"artifact_root":"results/reports/crypto/e263_covariate_shift",
+}

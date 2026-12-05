@@ -3424,3 +3424,16 @@ Scoring uses E247's scorer (E150 `matrix_scores`) on equal-weight per-date rank 
 - No ensemble beats the best single representation by a measurable margin.
 - Ensembles chosen in sample lose out of sample.
 - The one robust structural result is rolling-standardized TSFM states through the panel + FE head. Timestral is its best case, about level with the per-asset mean.
+
+### E263: covariate shift measured from live covariates (registered 2026-12-05)
+
+**Request.** "Explore ways to use live covariates to measure covariate shift in the numerai-crypto dataset."
+
+**Design.** Exploratory, analysis only. Inputs: `data/crypto/v2.0/train.parquet` (to 2026-11-04) and `data/crypto/live/live_history.parquet` (2026-09-03..2026-12-04, one date per round). The features are rank-binned per date, so each one's marginal is fixed by construction and a per-feature PSI/KS is degenerate. Shift is measured where it can still show up:
+1. **Feed parity**: live vs train on the overlapping (symbol, date) cells, as the cell-level agreement rate per feature.
+2. **Universe drift**: symbol count, entrants/exits, tenure, and neutral-0.5/NaN rates per date.
+3. **Joint-law drift**: the per-date 22x22 Spearman matrix, its distance to a trailing 250-date reference, and its z-score against that metric's own history.
+4. **Adversarial validation**: a LightGBM domain classifier, trailing train window vs a later window. Its historical window-vs-window AUC distribution is the null for the live-window AUC.
+5. **Usefulness**: correlate each historical shift series with the realized per-period payout of a deployed slot.
+
+**Runner.** `experiments/e263_covariate_shift.py`, on deepfour (CPU), outputs in `results/reports/crypto/e263_covariate_shift/`.
