@@ -4444,3 +4444,10 @@ STUDIES["E260"] = {
 if __name__ == "__main__":
     raise SystemExit(main())
 
+
+STUDIES["E261"] = {
+ "title":"E247 family on the full out-of-sample window 2025-01-01..2026-11-03 (E247 test + E256 forward): TSFM x norm (C), E253 ensembles, E254 panel FE, E255 RFF/ROCKET, momentum3 comparison",
+ "idea":"User asks for a full-sample report as well, after E256. No refitting: E256's fits equal E247's (same alpha, window and training rows per asset for all 32 TSFM fits, checked to floating ulp), so each configuration's E247 test predictions (2025-01-01..2026-02-19, 297 dates) and E256 forward predictions (2026-02-20..2026-11-03, 183 dates) are joined into one 480-date out-of-sample series on E256's panel (row ids identical before the fence). Same for E254 panel FE fits, E255 RFF/ROCKET fits, the v2.0 feature ridge, and the momentum3 comparison (E206 test predictions + E256 momentum3 forward predictions). Scored with E247's score() under E247_VARIANT=full; E253 re-screens 511 blends on the full window. Caveat: the first 297 dates were already inspected by E206/E245/E247, and E247/E253 choices were made there. Builder experiments/e261_full_sample.py. OUTSIDE results/metrics: results/reports/crypto/e261_v20_tsfm_full/ (PDF E261_v20_tsfm_full.pdf).",
+ "runner":"experiments/e261_full_sample.py (E247_VARIANT=full)","prefix":"e261_","scout_prefix":None,
+ "models":["chronos2","t0","timestral","tabpfnts","ridge","rff","rocket"],"expected_arms":33,"artifact_root":"results/reports/crypto/e261_v20_tsfm_full",
+}

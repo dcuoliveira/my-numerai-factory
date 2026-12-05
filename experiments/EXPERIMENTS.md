@@ -3337,3 +3337,24 @@ Expected cost: about 30-45 s per epoch with snapshots and up to 2,000 epochs per
 
 Launch: `python3 experiments/e260_lstm_panel_fe_1k.py link`, then `python3 -m src.cluster run --gpu-slots 1 --jobs experiments/e260_lstm_panel_fe_1k.jobs` as GPU slots free, then `assemble` and `publish`, then `python3 experiments/e246_report.py perf|diag`.
 Output: `results/reports/crypto/e260_lstm_panel_fe_1k/`; reported in `results/reports/crypto/e246_lstm_walkforward/E246_performance.pdf` and `E246_training_diagnostics.pdf`.
+
+### E261: E247 family on the full out-of-sample window 2025-01-01..2026-11-03 (registered 2026-12-05)
+
+**Request.** "create a full sample report as well" (after E256).
+
+**Design.** No refitting.
+- E256's 32 per-asset TSFM fits equal E247's: per-asset alpha, rolling window and training rows match, with MSE to 1e-15. Row ids before the fence are identical.
+- Each configuration's E247 test predictions (2025-01-01..2026-02-19, 297 dates) and E256 forward predictions (2026-02-20..2026-11-03, 183 dates) are therefore joined into one 480-date out-of-sample series.
+- The same join is made for:
+  - the v2.0 feature ridge;
+  - E254's 33 panel + FE fits;
+  - E255's 225 RFF/ROCKET fits, plus the asset-mean reference;
+  - the momentum3 comparison (E206 test predictions + E256 momentum3 forward predictions).
+- `experiments/e247_v20_tsfm_norms.py` scores it with `E247_VARIANT=full`. E253 re-screens its 511 blends on the full window.
+- A table puts each row's payout on the full window, E247's window and the forward window side by side.
+
+**Caveat.** The first 297 dates were already inspected by E206, E245 and E247, and E247's and E253's choices were made there. The full-window numbers mix an inspected stretch with a clean one.
+
+**Launch.** `E247_VARIANT=full python3 experiments/e261_full_sample.py` (build, then score E247, E253, E254, E255, E247), run locally.
+
+**Outputs.** `results/reports/crypto/e261_v20_tsfm_full/`, PDF `E261_v20_tsfm_full.pdf`.

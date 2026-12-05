@@ -140,10 +140,15 @@ def main():
             d, tt = newey_west((pay[r['col']]-pay[j_fr]).to_numpy(), lag=20)
             fixed.append({'ensemble': r.ensemble, 'rank E247': int(r['rank E247']), 'payout E247': r['payout E247'], 'payout fwd': r.payout,
                           'rank fwd': f"{int(r['rank fwd'])} / {len(both)}", 'dpay vs FR fwd': d, 't': tt})
-        both.drop(columns='col').to_csv(OUT/'E253_forward_vs_E247.csv', index=False)
-        prior_html = ('<h2>Blends chosen on E247\'s window, read on the forward window</h2>'
+        full = M.VARIANT == 'full'
+        both.drop(columns='col').to_csv(OUT/('E253_full_vs_E247.csv' if full else 'E253_forward_vs_E247.csv'), index=False)
+        prior_html = ((('<h2>Blends chosen on E247\'s window, read on the full window</h2>'
+                       f'<p>The five best blends on E247\'s 2025-01-01..2026-02-19 window (E253\'s pick first), read on the full 2025-01-01..2026-11-03 '
+                       f'window, which contains that window (the "fwd" columns here mean full window). Spearman correlation of payout across all 511 '
+                       f'blends, E247 window vs full window: {rho_prior:+.2f}.</p>') if full else
+                      ('<h2>Blends chosen on E247\'s window, read on the forward window</h2>'
                       f'<p>The five best blends on E247\'s 2025-01-01..2026-02-19 window (E253\'s pick first), fixed before these dates were '
-                      f'scored. Spearman correlation of payout across all 511 blends, E247 window vs forward window: {rho_prior:+.2f}.</p>'
+                      f'scored. Spearman correlation of payout across all 511 blends, E247 window vs forward window: {rho_prior:+.2f}.</p>'))
                       + pd.DataFrame(fixed).to_html(index=False, float_format=lambda v: f'{v:.5f}'))
 
     # plots

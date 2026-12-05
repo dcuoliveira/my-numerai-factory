@@ -74,6 +74,28 @@ if VARIANT == 'e256':
         d = np.asarray(dates, dtype='datetime64[D]')
         return train, val, final, (d >= np.datetime64(FORWARD_FROM.date())) & (d < np.datetime64(CUTOFF.date()))
     N.split_masks = _forward_split
+elif VARIANT == 'full':
+    # E261: the full out-of-sample window 2025-01-01..2026-11-03 on E256's panel. Nothing is fitted under this flag:
+    # experiments/e261_full_sample.py joins each configuration's E247 test predictions with its E256 forward
+    # predictions (identical fits) into ROOT, and score() here scores them.
+    STUDY = 'E261'
+    ROOT = REPO/'results/reports/crypto/e261_v20_tsfm_full'
+    SCR = ROOT/'cache'
+    SOURCE = REPO/'data/crypto/v2.0-asof-e256'
+    META = SOURCE/'historical_meta_models.parquet'
+    CUTOFF = pd.Timestamp('2026-11-04')
+    FULL_FROM = pd.Timestamp('2025-01-01')
+    FORWARD_FROM = pd.Timestamp('2026-02-20')
+    TEST_LABEL = '2025-01-01..2026-11-03 (full out-of-sample window: E247 test + E256 forward)'
+    E247_ROOT = REPO/'results/reports/crypto/e247_v20_tsfm_norms'
+    E256_ROOT = REPO/'results/reports/crypto/e256_v20_tsfm_forward'
+    _split_masks = N.split_masks
+
+    def _full_split(dates):
+        train, val, final, _ = _split_masks(dates)
+        d = np.asarray(dates, dtype='datetime64[D]')
+        return train, val, final, (d >= np.datetime64(FULL_FROM.date())) & (d < np.datetime64(CUTOFF.date()))
+    N.split_masks = _full_split
 elif VARIANT:
     raise SystemExit(f'unknown E247_VARIANT {VARIANT!r}')
 
@@ -509,7 +531,22 @@ def score():
     cmp.to_csv(ROOT/f'{STUDY}_vs_E206_inputs.csv', index=False)
 
     fwd_html = ''
-    if VARIANT:
+    if VARIANT == 'full':
+        prev = pd.read_csv(E247_ROOT/'E247_summary.csv')[['tag', 'payout']].rename(columns={'payout': 'payout E247 window'})
+        fwdp = pd.read_csv(E256_ROOT/'E256_summary.csv')[['tag', 'payout']].rename(columns={'payout': 'payout forward'})
+        fw = table[['tag', 'model', 'standardization', 'payout', 'sharpe.p', 'maxdd.p']].merge(prev, on='tag').merge(fwdp, on='tag')
+        for c, r in [('payout', 'rank full'), ('payout E247 window', 'rank E247'), ('payout forward', 'rank fwd')]:
+            fw[r] = fw[c].rank(ascending=False).astype(int)
+        rho = fw[['payout E247 window', 'payout forward']].corr(method='spearman').iloc[0, 1]
+        fw.to_csv(ROOT/f'{STUDY}_full_vs_windows.csv', index=False)
+        fwd_html = ('<h2>Full window against its two parts, same fitted models</h2>'
+                    '<p>Payout on the full 2025-01-01..2026-11-03 window (this report) next to the same row on E247\'s test window '
+                    '(2025-01-01..2026-02-19, already inspected) and on E256\'s forward window (2026-02-20..2026-11-03, clean). '
+                    f'Spearman rank correlation of payouts between the two parts across the {len(fw)} rows: {rho:+.2f}. '
+                    'Each part is on its own common rows, so the full figure is close to, not exactly, the date-weighted mean of the two.</p>'
+                    + fw[['model', 'standardization', 'payout', 'payout E247 window', 'payout forward', 'rank full', 'rank E247', 'rank fwd', 'sharpe.p', 'maxdd.p']]
+                    .to_html(index=False, float_format=lambda v: f'{v:.5f}'))
+    elif VARIANT:
         prev = pd.read_csv(E247_ROOT/'E247_summary.csv')[['tag', 'payout', 'sharpe.p', 'maxdd.p']]
         fw = table[['tag', 'model', 'standardization', 'payout', 'sharpe.p', 'maxdd.p']].merge(prev, on='tag', suffixes=('', ' E247'))
         fw['rank fwd'] = fw.payout.rank(ascending=False).astype(int); fw['rank E247'] = fw['payout E247'].rank(ascending=False).astype(int)
@@ -554,16 +591,20 @@ def score():
             + cmp[['study', 'inputs', 'model', 'standardization', 'corr', 'mmc', 'payout', 'sharpe.p', 'bear p.sharpe', 'maxdd.p', 'bear dd(pay)', 'dpay_vs_E206', 't', 'n']].to_html(index=False, formatters=fmt, na_rep='')
             + ('<p>Historical comparison on a test window already inspected by E206/E245; pretrained checkpoints may overlap the history. '
                'Choosing the best standardization per model on this table is selection on the test window. No live or investment-return claim.</p>'
-               if not VARIANT else '<p>Forward window: no E206-family study has scored these dates and nothing in this report was selected on '
-               'them. Pretrained checkpoints may overlap the history. No live or investment-return claim.</p>'))
+               if not VARIANT else ('<p>Full window: the first 297 dates (to 2026-02-19) were already inspected by E206/E245/E247 and the '
+               'recommended standardizations were set there; the last 183 dates are E256\'s clean forward window. Pretrained checkpoints may '
+               'overlap the history. No live or investment-return claim.</p>' if VARIANT == 'full' else
+               '<p>Forward window: no E206-family study has scored these dates and nothing in this report was selected on '
+               'them. Pretrained checkpoints may overlap the history. No live or investment-return claim.</p>')))
             + ((ROOT/'ensembles'/'E253_section.html').read_text() if (ROOT/'ensembles'/'E253_section.html').exists() else '')  # E253 add-on
             + ''.join((ROOT/sub/f'{e}_section.html').read_text() for sub, e in [('panel_fe', 'E254'), ('random_features', 'E255')]
                       if (ROOT/sub/f'{e}_section.html').exists())  # E254 / E255 add-ons
             + '</body></html>')
     if VARIANT:
+        window = 'full out-of-sample window 2025-01-01..2026-11-03' if VARIANT == 'full' else 'forward window'
         html = (html.replace('src="E247_', f'src="{STUDY}_').replace('<h1>E247 — frozen TSFM states on the original v2.0 features',
-                f'<h1>{STUDY} — E247 on refreshed v2.0, forward window: frozen TSFM states on the original v2.0 features'))
-    page = ROOT/('E247_v20_tsfm_norms.html' if not VARIANT else f'{STUDY}_v20_tsfm_forward.html'); page.write_text(html)
+                f'<h1>{STUDY} — E247 on refreshed v2.0, {window}: frozen TSFM states on the original v2.0 features'))
+    page = ROOT/('E247_v20_tsfm_norms.html' if not VARIANT else f'{STUDY}_v20_tsfm_{"full" if VARIANT == "full" else "forward"}.html'); page.write_text(html)
     r = subprocess.run(['ssh', '-o', 'BatchMode=yes', 'lovelace', f'cd {REPO} && {E.PYTHON} -m src.analysis.html_pdf {page}'],
                        capture_output=True, text=True, timeout=900)
     E.save(ROOT/'COMPLETE.json', dict(experiment=STUDY, status='success' if r.returncode == 0 else 'pdf_failed', rows=len(table), dates=len(dates),
