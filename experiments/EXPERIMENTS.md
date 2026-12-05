@@ -3567,3 +3567,21 @@ The networks enter:
 - the beam-search ensembles, re-run (width 100, k 1..10, full window and H1 -> H2).
 
 Runner `experiments/e266_e249_report.py` (edited), deepfour. Outputs go to `results/reports/crypto/e249_rff_momentum3/` and overwrite E266_* and `E249_rff_momentum3.pdf`. The 101-row PDF is kept as `E249_rff_momentum3_101rows.pdf`.
+
+**Findings (2026-12-05).** 114 rows, 40,652 asset-dates, 297 dates. Beam 100, about 8 minutes on deepfour (9 cores). Parity asserts pass. Paired NW20.
+- **Standalone.** Two networks now lead:
+  - LSTM panel + FE / CORR: payout 0.0924 (CORR 0.171, p.sharpe 0.95, dd 1.20).
+  - LSTM panel + FE / MSE: 0.0893.
+
+  Both beat the per-asset mean (0.0778) by +0.015 / +0.012, at t +1.15 / +1.13. Neither is significant.
+- **Other networks.**
+  - LSTM panel + EMB / PAYOUT: 0.0775.
+  - Transformer per-asset / PAYOUT: 0.0686.
+  - The plain panel LSTMs are at the bottom (PAYOUT -0.022).
+- **Not like for like.** Every E206 / E249 / E250 / E258 row and the asset mean are fitted once on data up to 2024-11-27. The networks refit at 2025-01, 2025-07 and 2026-01, so part of their edge is fresher labels. On E246's own walk-forward window, panel + FE / CORR tied the walk-forward ridge FE and historical mean.
+- **Ensembles.**
+  - The full-window best rises from 0.0904 to 0.1066 (k = 10, p.sharpe 1.35, dd 0.50), at +0.014 over the best single (t +1.36). This is an upper bound, since the blends are chosen on the window they are scored on.
+  - Chosen on H1 and read on H2, the blends fall to 0.058-0.066. That beats the H1-chosen single (momentum ridge, 0.037; t +1.8 to +2.6) but stays below the asset mean on H2 (0.081, t -1.5 to -2.6).
+- **Verdict.** NO IMPROVEMENT that the window can price. The LSTM panel + FE lead needs a like-for-like walk-forward comparison, which E246 gave as a tie.
+
+Report: `results/reports/crypto/e249_rff_momentum3/E249_rff_momentum3.pdf` (21 pages). It carries a "not like for like" note in the intro.
