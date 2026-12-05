@@ -99,6 +99,84 @@ class FixedEffectRidge(BaseEstimator, RegressorMixin):
         return Xp @ self.coef_ + self.group_effect_[g]
 
 
+class AssetFixedEffectRidge(FixedEffectRidge):
+    """
+    The same estimator, with the groups read from ONE integer id column instead of
+    a one-hot block.
+
+    A panel of ~1,250 assets as dense one-hot columns is ~1,250 float64 columns on
+    every row, which `run_forecast` would load, fill and pass around whole. One id
+    column carries the same partition. The column is never a regressor: it is cut
+    out of X before the ridge sees it, then used exactly as the one-hot block is in
+    `FixedEffectRidge` (within-group demeaning, unpenalised effects, unseen ids at
+    the pooled intercept, counted in `unseen_rows_`). Ids are compared as exact
+    values; a NaN id is rejected rather than silently pooled.
+
+    :param alpha: penalty on the other columns, sklearn Ridge units
+    :param group_column: NAME of the id column (DataFrame input) or its integer
+        position (array input)
+    """
+
+    def __init__(self, alpha=1.0, group_column="feature_asset_id"):
+        self.alpha = alpha
+        self.group_column = group_column
+
+    def _split_ids(self, X):
+        if hasattr(X, "columns"):
+            names = list(X.columns)
+            if self.group_column not in names:
+                raise ValueError("AssetFixedEffectRidge: no column %r" % (self.group_column,))
+            pos = names.index(self.group_column)
+            X = X.to_numpy(dtype=np.float64)
+        else:
+            X = np.asarray(X, dtype=np.float64)
+            pos = int(self.group_column)
+        ids = X[:, pos]
+        if not np.isfinite(ids).all():
+            raise ValueError("AssetFixedEffectRidge: non-finite group id")
+        return np.delete(X, pos, axis=1), ids
+
+    def fit(self, X, y):
+        Xp, ids = self._split_ids(X)
+        self.group_labels_, g = np.unique(ids, return_inverse=True)
+        # Reuse the one-hot path's algebra: group k -> one-hot column k, no "none" row.
+        D = np.zeros((len(g), len(self.group_labels_)))
+        D[np.arange(len(g)), g] = 1.0
+        self.unpenalised = tuple(range(Xp.shape[1], Xp.shape[1] + D.shape[1]))
+        super().fit(np.c_[Xp, D], y)
+        return self
+
+    def predict(self, X):
+        Xp, ids = self._split_ids(X)
+        pos = np.searchsorted(self.group_labels_, ids)
+        pos = np.clip(pos, 0, len(self.group_labels_) - 1)
+        known = self.group_labels_[pos] == ids
+        # group_effect_ index 0 is the "none" group (pooled intercept); k -> k + 1.
+        g = np.where(known, pos + 1, 0)
+        self.unseen_rows_ = int((~known).sum())
+        return Xp @ self.coef_ + self.group_effect_[g]
+
+
+class AssetFixedEffectRidgeWrapper:
+    """`run_forecast` model `fe_ridge`: the plain `ridge` alpha grid, asset FE unpenalised.
+
+    The grid is RidgeWrapper's (logspace 1e-4..1e2, 100 alphas), so `ridge` and
+    `fe_ridge` arms differ only by the fixed effects. Regression only.
+    """
+
+    TASKS = ("regression",)
+
+    def __init__(self, task="regression", seed=None, n_jobs=None,
+                 group_column="feature_asset_id"):
+        del seed, n_jobs
+        if task != "regression":
+            raise ValueError("fe_ridge supports regression only")
+        self.model_name = "fe_ridge"
+        self.search_type = "random"
+        self.param_grid = {"alpha": np.logspace(-4, 2, 100)}
+        self.ModelClass = AssetFixedEffectRidge(group_column=group_column)
+
+
 class FixedEffectRidgeWrapper:
     """The E170 ridge search space (logspace 1e-4..1e2, 100 alphas), FE estimator."""
 

@@ -2437,6 +2437,11 @@ MODELS = {
     "gp": GPWrapper,
 }
 
+# Asset fixed effects (unpenalised per-asset intercepts) read from one integer id
+# column, default `feature_asset_id`; see src/prediction/fe_ridge.py. E267.
+from src.prediction.fe_ridge import AssetFixedEffectRidgeWrapper  # noqa: E402
+MODELS["fe_ridge"] = AssetFixedEffectRidgeWrapper
+
 
 def supported_tasks(model_name):
     """

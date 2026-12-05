@@ -4491,3 +4491,11 @@ STUDIES["E266"] = {
  "runner":"experiments/e266_e249_report.py","prefix":"e266_","scout_prefix":None,
  "models":["chronos2","t0","timestral","tabpfnts","rff","rocket","ridge","lgb","tabnet","mlp","rank_blend"],"expected_arms":101,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
 }
+
+
+STUDIES["E267"] = {
+ "title":"Volume/liquidity proxies (16 families x 11 windows) under three standardizations -- CS bins, TS->CS bins, TS bins -- each with and without asset fixed effects, ridge tuned from scratch",
+ "idea":"User asks for volume proxies like v2.0's volume_avg/volume_ewa 'and much more', in three standardizations (classical Numerai CS bins, TS bins then CS bins, TS bins only), each with and without asset FE, ridge tuned from scratch, walk-forward on the full available history. Dataset crypto/v2.0-e267-volume (src/data_mani/build_e267_volume.py, formulas src/data_mani/volume_proxies.py): from daily OHLCV (E157/E205 identity cohort, dollar volume = Yahoo USD volume or base volume x close), 16 families -- dvsma, dvema, surprise, trend, dvvol, amihud, pvcorr, signed, vwapgap, csspread, arspread, rollspread, maxshare, depth, share, commonality -- x windows 5..240, bar <= D-1. TS = strictly prior own-history 252/126 percentile bins; CS = Numerai exact tie-preserving bins per date on the covered universe. Rows: covered only (identity + all 176 raw + all 176 TS finite), identical for all six arms. Arms: {cs,tscs,ts} x {ridge, fe_ridge (unpenalised per-asset intercepts on feature_asset_id, src/prediction/fe_ridge.py)}; run_forecast expanding window, refit 130, embargo auto, 5 purged folds, 100 alpha draws (the whole grid), target 20, seed 42. Stand-alone on the covered cohort, not a marginal-over-v2.0 or live claim. Report results/reports/crypto/e267_volume_standardization/.",
+ "runner":"experiments/e267_volume_standardization.sh","prefix":"e267_","scout_prefix":None,
+ "models":["ridge","fe_ridge"],"expected_arms":6,"artifact_root":"results/reports/crypto/e267_volume_standardization",
+}

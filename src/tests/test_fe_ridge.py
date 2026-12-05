@@ -64,5 +64,44 @@ class FixedEffectRidgeTest(unittest.TestCase):
             FixedEffectRidge(unpenalised=dummies).fit(X, y)
 
 
+class AssetFixedEffectRidgeTest(unittest.TestCase):
+    """The id-column form must be the one-hot form exactly, ids never a regressor."""
+
+    def frame(self, seed=1):
+        X, y, dummies = panel(seed=seed)
+        ids = X[dummies].to_numpy().argmax(axis=1) * 7 + 1001  # arbitrary ucid-like ids
+        Xid = X.drop(columns=dummies).assign(feature_asset_id=ids.astype(float))
+        return X, Xid, y, dummies
+
+    def test_equals_one_hot_fixed_effects(self):
+        from src.prediction.fe_ridge import AssetFixedEffectRidge
+        X, Xid, y, dummies = self.frame()
+        a = FixedEffectRidge(alpha=3.0, unpenalised=dummies).fit(X, y)
+        b = AssetFixedEffectRidge(alpha=3.0).fit(Xid, y)
+        np.testing.assert_allclose(a.coef_, b.coef_, atol=1e-10)
+        np.testing.assert_allclose(a.predict(X), b.predict(Xid), atol=1e-10)
+
+    def test_unseen_id_gets_pooled_intercept(self):
+        from src.prediction.fe_ridge import AssetFixedEffectRidge
+        _, Xid, y, _ = self.frame()
+        m = AssetFixedEffectRidge(alpha=1.0).fit(Xid, y)
+        new = Xid.iloc[:3].copy()
+        new["feature_asset_id"] = [-5.0, 1e9, Xid.feature_asset_id.iloc[0]]
+        p = m.predict(new)
+        x = new.drop(columns="feature_asset_id").to_numpy()
+        np.testing.assert_allclose(p[:2], x[:2] @ m.coef_ + m.pooled_effect_)
+        self.assertEqual(m.unseen_rows_, 2)
+
+    def test_id_is_not_a_regressor_and_clone_and_wrapper(self):
+        from src.prediction.models import build_wrapper
+        _, Xid, y, _ = self.frame()
+        w = build_wrapper("fe_ridge", task="regression", seed=42, n_jobs=1)
+        m = clone(w.ModelClass).set_params(alpha=2.0).fit(Xid, y)
+        self.assertEqual(m.coef_.shape, (Xid.shape[1] - 1,))
+        np.testing.assert_allclose(w.param_grid["alpha"], np.logspace(-4, 2, 100))
+        with self.assertRaises(ValueError):
+            build_wrapper("fe_ridge", task="classification", seed=42, n_jobs=1)
+
+
 if __name__ == "__main__":
     unittest.main()
