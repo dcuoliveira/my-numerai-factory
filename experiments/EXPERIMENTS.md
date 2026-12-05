@@ -3437,3 +3437,13 @@ Scoring uses E247's scorer (E150 `matrix_scores`) on equal-weight per-date rank 
 5. **Usefulness**: correlate each historical shift series with the realized per-period payout of a deployed slot.
 
 **Runner.** `experiments/e263_covariate_shift.py`, on deepfour (CPU), outputs in `results/reports/crypto/e263_covariate_shift/`.
+
+**Findings (2026-12-05).** Ran in 3 minutes on deepfour. Report: `results/reports/crypto/e263_covariate_shift/E263_covariate_shift.pdf` (printed on lovelace, since chromium fails on deepfour). Report builder: `experiments/e263_report.py`.
+
+- **Per-feature marginal tests are degenerate.** Every feature is rank-binned per date, so its marginal is identical on every date. Shift only exists in the feed, the universe or the joint law.
+- **Feed parity is exact.** On the 13,200 (symbol, date) cells shared by `live_history` and `train.parquet` (44 dates, 2026-09-03..11-04), all 22 features agree on 100% of cells. The train file is the archived live feed, with no revisions and no train/serve skew.
+- **Universe is stable.** 300 coins on every live date, about 4 entrants a day (train mean 4.2), and NaN and all-0.5 rates at historical levels.
+- **Joint law.** The latest live date's (2026-12-04) 22x22 Spearman-matrix distance to its trailing 250 dates is at the 72nd historical percentile (z 0.93). The big break was Sep–Oct 2026 (z > 3, the largest since 2021), and it is already inside train. The 20 nearest historical analogues are all in Feb 2026, i.e. one episode.
+- **Adversarial validation.** The domain-classifier AUC between the trailing 250 dates and the post-train live window (22 dates) is 0.840. The 76 historical windows have median 0.814, max 0.906, which puts live at the 76th percentile. Any month is ~0.8 separable from its past, so raw AUC is meaningless without this null. Live separation comes from momentum_20d/bollinger_20d co-ranking. The window before it came from momentum_60d.
+- **Shift does not predict payout.** Of 40 NW lag-20 tests (5 shift series x same-day/forward-20 payout x 4 slots), 3 reach |t| >= 2, and the signs disagree across slots. The window-AUC vs window-payout Spearman ranges -0.23..+0.17 over 24–26 windows.
+- **Verdict.** These are monitors only, not stake or risk signals. A domain-classifier importance-weighting correction is untested and would be its own study.
