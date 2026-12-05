@@ -3459,3 +3459,11 @@ Scoring uses E247's scorer (E150 `matrix_scores`) on equal-weight per-date rank 
 The E263 z >= 2 threshold leaves only 5 dates inside the slots' backtests (the Sep 2026 break comes after them), which is why the primary label is z >= 1. Each slot is scored on its native window and on the common window (2025-01-01..2026-02-19, all 26 present), giving p.sharpe, payout and n per regime, plus a Newey-West lag-20 t on the shift-minus-normal payout gap.
 
 **Runner.** `experiments/e264_shift_regime_sharpe.py`, on deepfour. Output in `results/reports/crypto/e264_shift_regime_sharpe/`.
+
+**Findings (2026-12-05).** Report: `results/reports/crypto/e264_shift_regime_sharpe/E264_shift_regime_sharpe.pdf` (printed on lovelace).
+
+- There is no CORR history before the meta model without a refit: every slot's backtest forecast starts on or after 2024-07-25, and the meta history starts 2024-05-07. The CORR sample and the sharpe.p sample are therefore the same native window (510, 470 or 297 periods).
+- **Correlation-structure shift (`corr_dist_z >= 1`, 54 dates in 15 episodes).** CORR is a little lower in shift periods for 24 of 26 slots (median 0.142 vs 0.159), with no slot at |t| >= 2. p.sharpe is HIGHER in shift for 23 of 26 (median 1.93 vs 1.42), because the shift dates are few and clustered, so their payout varies little. Payout gap: no slot at t <= -2. The z >= 1.5 label (15 dates, 6 episodes) reads the same.
+- **Domain-AUC label (window AUC >= its median, about half the dates).** Shift windows are worse. Native window: CORR lower for 25 of 26 (median 0.138 vs 0.169, 8 slots at t <= -2), p.sharpe lower for 21 of 26 (1.35 vs 1.56), only 1 slot at payout t <= -2. Common window 2025-01..2026-02: p.sharpe 1.25 vs 2.49, with 23 of 26 slots at payout t <= -2. That rests on 15 windows, so it amounts to a handful of episodes.
+- **Reading.** The two shift definitions disagree. Correlation-matrix breaks do not hurt the book. Periods where the feature joint law is more separable from its past (domain AUC) carry lower CORR, consistently across slots, though the payout loss is significant only on the common window. The AUC label needs the window's 20 dates, so it is only known after the fact and is not a real-time switch.
+- SACI_03 is scored on the 60-day label, the only one.

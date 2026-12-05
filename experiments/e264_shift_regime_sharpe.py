@@ -1,0 +1,196 @@
+"""
+E264: CORR and sharpe.p of every submitted slot in covariate-shift vs normal periods.
+
+Slots: registry.ORDER minus NOT_SUBMITTED. Series: each slot's per_period file, i.e.
+slots.slot_run. Shift labels come from E263's feature-only series
+(results/reports/crypto/e263_covariate_shift/):
+
+  z1     corr_dist_z >= 1     (primary)
+  z15    corr_dist_z >= 1.5
+  auc    the date falls in a 20-date domain-classifier window whose AUC >= the
+         historical median AUC
+
+CORR uses every period the slot has a resolved target. payout / sharpe.p use the
+periods where the meta model is available too. For these 26 slots both sets are the
+same, because every backtest forecast starts after the meta history does (2024-05-07).
+
+    python3 experiments/e264_shift_regime_sharpe.py
+"""
+import base64
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.getcwd())
+from src.live import registry as R                       # noqa: E402
+from src.analysis import slots                           # noqa: E402
+from src.analysis.results_table import charged_corr, target_of   # noqa: E402
+from src.prediction.metrics import summarize             # noqa: E402
+
+E263 = "results/reports/crypto/e263_covariate_shift"
+OUT = "results/reports/crypto/e264_shift_regime_sharpe"
+COMMON = ("2025-01-01", "2026-02-19")
+LAG = 20
+
+
+def labels():
+    d = pd.read_csv(os.path.join(E263, "e263_corr_drift.csv"), index_col=0, parse_dates=True)
+    h = pd.read_csv(os.path.join(E263, "e263_domain_auc_history.csv"), index_col=0, parse_dates=["end"])
+    h.index = pd.to_datetime(h.index)
+    lab = pd.DataFrame(index=d.index)
+    lab["z1"] = d.corr_dist_z >= 1
+    lab["z15"] = d.corr_dist_z >= 1.5
+    lab["auc"] = False
+    med = h.auc.median()
+    for a, r in h.iterrows():
+        if r.auc >= med:
+            lab.loc[a:r.end, "auc"] = True
+    lab["auc_covered"] = False
+    for a, r in h.iterrows():
+        lab.loc[a:r.end, "auc_covered"] = True
+    lab = lab[d.corr_dist_z.notna()]
+    return lab
+
+
+def nw_gap_t(x, flag, lag=LAG):
+    """Newey-West t of the mean difference shift - normal (regression on a dummy)."""
+    y = x.to_numpy(float)
+    f = flag.to_numpy(float)
+    X = np.column_stack([np.ones_like(f), f])
+    b = np.linalg.lstsq(X, y, rcond=None)[0]
+    e = y - X @ b
+    u = X * e[:, None]
+    S = u.T @ u
+    for L in range(1, lag + 1):
+        G = u[L:].T @ u[:-L]
+        S += (1 - L / (lag + 1)) * (G + G.T)
+    XtXi = np.linalg.inv(X.T @ X)
+    V = XtXi @ S @ XtXi
+    return b[1], b[1] / np.sqrt(V[1, 1])
+
+
+def series(name):
+    model, run, _ = slots.slot_run(name)
+    f = pd.read_csv("results/per_period/crypto/%s/%s.csv" % (model, run))
+    f["date"] = pd.to_datetime(f["date"])
+    f = f.set_index("date").sort_index()
+    corr = charged_corr(f)
+    out = pd.DataFrame({"corr": corr})
+    out["payout"] = (0.1 * corr + f["mmc"]).where(f["mmc"].notna())
+    return out, target_of("crypto", model, run)
+
+
+def regime_rows(name, s, tgt, lab, label, window):
+    j = s.join(lab[[label]], how="inner")
+    if window:
+        j = j.loc[window[0]:window[1]]
+    row = {"slot": name, "tgt": tgt[-2:] if tgt else "?", "staked": name in slots._staked()}
+    for k, m in (("shift", j[label]), ("normal", ~j[label])):
+        c = j.loc[m, "corr"].dropna()
+        p = j.loc[m, "payout"].dropna()
+        sc, sp = summarize(c), summarize(p)
+        row["n_%s" % k] = len(c)
+        row["CORR_%s" % k] = sc["mean"]
+        row["c.sharpe_%s" % k] = sc["sharpe"]
+        row["n_pay_%s" % k] = len(p)
+        row["payout_%s" % k] = sp["mean"]
+        row["p.sharpe_%s" % k] = sp["sharpe"]
+    jc = j.dropna(subset=["corr"])
+    row["dCORR"], row["t_dCORR"] = nw_gap_t(jc["corr"], jc[label])
+    jp = j.dropna(subset=["payout"])
+    row["dpay"], row["t_dpay"] = nw_gap_t(jp["payout"], jp[label])
+    row["window"] = "%s..%s" % (str(j.index.min())[:10], str(j.index.max())[:10])
+    return row
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    lab = labels()
+    sub = [s for s in R.ORDER if s not in R.NOT_SUBMITTED]
+    data = {s: series(s) for s in sub}
+    tables = {}
+    for label in ("z1", "z15", "auc"):
+        lb = lab if label != "auc" else lab[lab.auc_covered]
+        for wname, window in (("native", None), ("common", COMMON)):
+            rows = [regime_rows(s, *data[s], lb, label, window) for s in sub]
+            t = pd.DataFrame(rows).sort_values("p.sharpe_normal", ascending=False)
+            t.to_csv(os.path.join(OUT, "e264_%s_%s.csv" % (label, wname)), index=False)
+            tables[(label, wname)] = t
+    t = tables[("z1", "native")]
+    cols = ["slot", "tgt", "n_shift", "n_normal", "CORR_shift", "CORR_normal", "t_dCORR",
+            "p.sharpe_shift", "p.sharpe_normal", "payout_shift", "payout_normal", "t_dpay"]
+    print(t[cols].round(4).to_string(index=False))
+    report(tables, lab)
+
+
+def fmt(t, cols):
+    t = t[cols].copy()
+    t["staked"] = t.pop("staked").map({True: "$", False: ""}) if "staked" in t else ""
+    return t.to_html(index=False, border=0, float_format=lambda x: "%.4f" % x)
+
+
+def plot(tables):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(1, 2, figsize=(13, 7))
+    for ax, w in zip(axes, ("native", "common")):
+        t = tables[("z1", w)].sort_values("p.sharpe_normal")
+        y = np.arange(len(t))
+        ax.barh(y - .2, t["p.sharpe_normal"], .4, label="normal")
+        ax.barh(y + .2, t["p.sharpe_shift"], .4, label="shift (corr_dist_z >= 1)")
+        ax.set_yticks(y)
+        ax.set_yticklabels(t.slot, fontsize=7)
+        ax.set_title("p.sharpe by regime, %s window" % w)
+        ax.legend(fontsize=8)
+    fig.tight_layout()
+    p = os.path.join(OUT, "e264_psharpe_regimes.png")
+    fig.savefig(p, dpi=110)
+    return base64.b64encode(open(p, "rb").read()).decode()
+
+
+def report(tables, lab):
+    png = plot(tables)
+    cols = ["slot", "tgt", "staked", "n_shift", "n_normal", "CORR_shift", "CORR_normal", "dCORR", "t_dCORR",
+            "c.sharpe_shift", "c.sharpe_normal", "p.sharpe_shift", "p.sharpe_normal",
+            "payout_shift", "payout_normal", "dpay", "t_dpay"]
+    lines = []
+    for (label, w), t in tables.items():
+        lines.append("<tr><td>%s</td><td>%s</td><td>%d / %d</td><td>%d of %d</td><td>%d of %d</td>"
+                     "<td>%.3f</td><td>%.3f</td><td>%d</td><td>%d</td></tr>" % (
+                         label, w, t.n_shift.median(), t.n_normal.median(),
+                         (t["p.sharpe_shift"] < t["p.sharpe_normal"]).sum(), len(t),
+                         (t["CORR_shift"] < t["CORR_normal"]).sum(), len(t),
+                         t["p.sharpe_shift"].median(), t["p.sharpe_normal"].median(),
+                         (t.t_dpay <= -2).sum(), (t.t_dCORR <= -2).sum()))
+    sections = []
+    for label, desc in (("z1", "corr_dist_z &ge; 1 (primary)"), ("z15", "corr_dist_z &ge; 1.5"),
+                        ("auc", "domain-AUC window &ge; historical median (dates covered by a window only)")):
+        for w in ("native", "common"):
+            sections.append("<h3>%s, %s window</h3>%s" % (desc, w, fmt(tables[(label, w)], cols)))
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><title>E264 shift-regime sharpe</title>
+<style>body{{font-family:sans-serif;max-width:1400px;margin:auto;padding:14px;font-size:12px}}
+table{{border-collapse:collapse}}td,th{{padding:2px 6px;border-bottom:1px solid #ddd;text-align:right}}
+.verdict{{background:#f4f4f4;padding:8px 12px;border-left:4px solid #555}}</style></head><body>
+<h1>E264: submitted slots in covariate-shift vs normal periods</h1>
+<p>26 slots = <code>registry.ORDER</code> minus <code>NOT_SUBMITTED</code>. Shift labels come from E263 and use features only, no targets.
+<b>CORR</b> uses every period with a resolved target. <b>payout / sharpe.p</b> use the periods where the meta model is available.
+For these slots the two samples are the same: every backtest forecast starts on or after 2024-07-25 and the meta history starts on 2024-05-07,
+so there is no CORR history before the meta model without refitting the slots. Native windows: 510, 470 or 297 periods.
+Common window: {COMMON[0]}..{COMMON[1]} (297 periods, all 26 present). <code>t_dCORR</code> and <code>t_dpay</code>: Newey-West lag-20 t of shift minus normal.
+SACI_03 is scored on the 60-day label (<code>tgt</code> 60). $ = staked.</p>
+<h2>Summary</h2>
+<table><tr><th>label</th><th>window</th><th>median n shift / normal</th><th>p.sharpe lower in shift</th><th>CORR lower in shift</th>
+<th>median p.sharpe shift</th><th>median p.sharpe normal</th><th>t_dpay &le; -2</th><th>t_dCORR &le; -2</th></tr>{''.join(lines)}</table>
+<figure><img style="width:100%" src="data:image/png;base64,{png}"></figure>
+<h2>Per slot (sorted by p.sharpe in normal periods)</h2>{''.join(sections)}
+</body></html>"""
+    p = os.path.join(OUT, "E264_shift_regime_sharpe.html")
+    open(p, "w").write(html)
+    print(p)
+
+
+if __name__ == "__main__":
+    main()
