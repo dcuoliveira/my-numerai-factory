@@ -31,6 +31,7 @@ from src.prediction.metrics import summarize             # noqa: E402
 
 E263 = "results/reports/crypto/e263_covariate_shift"
 OUT = "results/reports/crypto/e264_shift_regime_sharpe"
+BOOK = None
 COMMON = ("2025-01-01", "2026-02-19")
 LAG = 20
 
@@ -71,6 +72,56 @@ def nw_gap_t(x, flag, lag=LAG):
     return b[1], b[1] / np.sqrt(V[1, 1])
 
 
+BOOK_BMC = os.path.join(OUT, "e264_bmc_book.csv")
+
+
+def book_bmc(sub):
+    """
+    BMC of each slot against the BOOK CONSENSUS: on each date, the mean of the
+    per-date percentile ranks of every OTHER submitted slot's prediction
+    (leave-one-out, so a slot is never scored against itself). Each slot is
+    scored on its own target over the dates its forecast covers. On those dates
+    the consensus is built from whichever other slots also cover them, so before
+    2025-01-01 and after 2026-02-19 it holds 24-25 slots, and 25 in between.
+    Cached to e264_bmc_book.csv.
+    """
+    if os.path.exists(BOOK_BMC):
+        return pd.read_csv(BOOK_BMC, index_col=0, parse_dates=True)
+    from src.prediction.metrics import per_period_bmc, per_period_corr
+    preds, frames = {}, {}
+    for s in sub:
+        model, run, _ = slots.slot_run(s)
+        f = pd.read_csv("results/forecast/crypto/%s/%s.csv" % (model, run), comment="#")
+        f["date"] = pd.to_datetime(f["date"])
+        tgt = [c for c in f if c.startswith("target_")][0]
+        f = f[["symbol", "date", "prediction", tgt] + (["meta_model"] if "meta_model" in f else [])]
+        f["rank"] = f.groupby("date")["prediction"].rank(pct=True)
+        frames[s] = (f, tgt)
+        preds[s] = f.set_index(["symbol", "date"])["rank"]
+    R_ = pd.DataFrame(preds)
+    tot, cnt = R_.sum(1, min_count=1), R_.notna().sum(1)
+    out = {}
+    for s in sub:
+        f, tgt = frames[s]
+        idx = f.set_index(["symbol", "date"]).index
+        own = R_[s].reindex(idx).to_numpy()
+        loo = ((tot.reindex(idx) - own) / (cnt.reindex(idx) - 1)).to_numpy()
+        f = f.assign(book=loo)
+        out[s] = per_period_bmc(f, "prediction", "book", tgt, "date")
+        if "meta_model" in f and s == sub[0]:
+            # wiring check: the same function on the meta model must reproduce the stored mmc
+            m = per_period_bmc(f, "prediction", "meta_model", tgt, "date")
+            model, run, _ = slots.slot_run(s)
+            st = pd.read_csv("results/per_period/crypto/%s/%s.csv" % (model, run), parse_dates=["date"]).set_index("date")["mmc"]
+            gap = float((m - st.reindex(m.index)).abs().max())
+            print("BMC wiring check on %s: max |recomputed mmc - stored mmc| = %.2e" % (s, gap))
+            assert gap < 1e-9
+    out = pd.DataFrame(out)
+    out.index.name = "date"
+    out.to_csv(BOOK_BMC)
+    return out
+
+
 def series(name):
     model, run, _ = slots.slot_run(name)
     f = pd.read_csv("results/per_period/crypto/%s/%s.csv" % (model, run))
@@ -80,6 +131,7 @@ def series(name):
     out = pd.DataFrame({"corr": corr})
     out["payout"] = (0.1 * corr + f["mmc"]).where(f["mmc"].notna())
     out["mmc"] = f["mmc"]
+    out["bmc_book"] = BOOK.get(name)
     return out, target_of("crypto", model, run)
 
 
@@ -99,6 +151,7 @@ def regime_rows(name, s, tgt, lab, label, window):
         row["payout_%s" % k] = sp["mean"]
         row["p.sharpe_%s" % k] = sp["sharpe"]
         row["MMC_%s" % k] = j.loc[m, "mmc"].dropna().mean()
+        row["BMC_%s" % k] = j.loc[m, "bmc_book"].dropna().mean()
     jc = j.dropna(subset=["corr"])
     row["dCORR"], row["t_dCORR"] = nw_gap_t(jc["corr"], jc[label])
     jp = j.dropna(subset=["payout"])
@@ -111,6 +164,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     lab = labels()
     sub = [s for s in R.ORDER if s not in R.NOT_SUBMITTED]
+    global BOOK
+    BOOK = book_bmc(sub)
     data = {s: series(s) for s in sub}
     tables = {}
     for label in ("z1", "z15", "auc"):
@@ -135,7 +190,8 @@ def fmt(t, cols):
 
 PLOTS = [("p.sharpe", "p.sharpe (0.1*CORR + MMC, meta-model sample)"),
          ("MMC", "mean MMC (meta-model sample)"),
-         ("CORR", "mean CORR (every resolved period)")]
+         ("CORR", "mean CORR (every resolved period)"),
+         ("BMC", "mean BMC vs leave-one-out book consensus")]
 LABEL_NAMES = {"z1": "corr_dist_z >= 1", "auc": "domain-AUC window >= median"}
 
 
@@ -166,7 +222,7 @@ def report(tables, lab):
         % (LABEL_NAMES[label], title, plot(tables, metric, title, label))
         for label in ("z1", "auc") for metric, title in PLOTS)
     cols = ["slot", "tgt", "staked", "n_shift", "n_normal", "CORR_shift", "CORR_normal", "dCORR", "t_dCORR",
-            "c.sharpe_shift", "c.sharpe_normal", "MMC_shift", "MMC_normal", "p.sharpe_shift", "p.sharpe_normal",
+            "c.sharpe_shift", "c.sharpe_normal", "MMC_shift", "MMC_normal", "BMC_shift", "BMC_normal", "p.sharpe_shift", "p.sharpe_normal",
             "payout_shift", "payout_normal", "dpay", "t_dpay"]
     lines = []
     for (label, w), t in tables.items():
@@ -196,7 +252,9 @@ SACI_03 is scored on the 60-day label (<code>tgt</code> 60). $ = staked.</p>
 <h2>Summary</h2>
 <table><tr><th>label</th><th>window</th><th>median n shift / normal</th><th>p.sharpe lower in shift</th><th>CORR lower in shift</th>
 <th>median p.sharpe shift</th><th>median p.sharpe normal</th><th>t_dpay &le; -2</th><th>t_dCORR &le; -2</th></tr>{''.join(lines)}</table>
-<p><b>BMC.</b> No separate BMC panel. In Numerai Crypto the repo's BMC reference (<code>load_reference</code>) IS the published meta model,
+<p><b>BMC (book consensus).</b> On each date the reference is the mean per-date percentile rank of every OTHER submitted slot's prediction
+(leave-one-out), scored with the same <code>correlation_contribution</code> as MMC over every date the slot has a forecast. It measures what a slot
+adds beyond the rest of our own book, which is a different question from MMC. Why not the repo's own BMC: In Numerai Crypto the repo's BMC reference (<code>load_reference</code>) IS the published meta model,
 so the stored <code>bmc</code> series equals <code>mmc</code> exactly (max |bmc - mmc| = 0). Its sample is also the meta-model sample, because no slot has a
 forecast on dates before the meta model. A BMC on a longer window would need both a non-meta benchmark and slot forecasts before 2024-07-25, which means refitting the slots.</p>
 <h2>Regime bars</h2>{figs}
