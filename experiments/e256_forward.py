@@ -270,6 +270,22 @@ def fit_claims():
     return sorted(set((M.ROOT/'fits').glob('*/CLAIM.json')) | set((P.ROOT/'fits').glob('*/CLAIM.json')))
 
 
+def _take_over(names):
+    """Fork-inherited patch: M.claim accepts the listed configurations' existing (stale) CLAIM.json, rewriting it in
+    place, so the claim never disappears -- the orchestrator's claim wait cannot slip past a fit that does not exist."""
+    import e247_v20_tsfm_norms as M
+    original = M.claim
+
+    def claim(dest):
+        if dest.name in names and (dest/'CLAIM.json').exists():
+            stale = (dest/'CLAIM.json').read_text()
+            (dest/'CLAIM.json').write_text(json.dumps(dict(host=socket.gethostname(), pid=os.getpid(), time=time.time(), took_over=stale)))
+            print('TOOK OVER stale claim', dest.name, stale, flush=True)
+            return True
+        return original(dest)
+    M.claim = claim
+
+
 def run_fits(jobs, workers):
     """Each fit takes an O_EXCL claim, so any number of these pools (the orchestrator's and extra `fit-worker`
     units on other hosts) share one job list without duplicating a fit."""
@@ -343,12 +359,19 @@ if __name__ == '__main__':
     ap.add_argument('command', choices=['merge', 'reparity', 'fit-worker', 'm3-panel', 'm3-fit', 'orchestrate', 'status'])
     ap.add_argument('--workers', type=int, default=len(os.sched_getaffinity(0)))
     ap.add_argument('dataset', nargs='?', choices=list(SOURCES))
+    ap.add_argument('--take-over', nargs='*', default=[], help='fit-worker: configurations whose CLAIM.json is stale (its process is dead)')
     a = ap.parse_args()
     if a.command == 'merge':
         merge(a.dataset)
     elif a.command == 'fit-worker':
         assert os.environ.get('E247_VARIANT') == 'e256', 'run with E247_VARIANT=e256'
-        run_fits(fit_jobs(), a.workers)
+        if a.take_over:
+            _take_over(set(a.take_over))
+            jobs = [j for j in fit_jobs() if any((j[0] == 'e247' and t.endswith(f'_{j[1]}_{j[2]}_C_r01')) or (j[0] == 'e254' and t.endswith(f'_{j[1]}_{j[2]}_FE')) for t in a.take_over)]
+            assert len(jobs) == len(a.take_over), (jobs, a.take_over)
+        else:
+            jobs = fit_jobs()
+        run_fits(jobs, a.workers)
     elif a.command == 'reparity':
         reparity(a.dataset)
     elif a.command == 'm3-panel':

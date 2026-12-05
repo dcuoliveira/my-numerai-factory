@@ -1,0 +1,2 @@
+# E256: re-run the 3 fits whose claims were left by the orchestrator stopped 2026-12-04 15:33 (pids dead)
+cores=3 ram=8 name=e256_fitw_stale -- env E247_VARIANT=e256 python3 -u experiments/e256_forward.py fit-worker --take-over e247_crypto-v2_0_timestral_l2_C_r01 e247_crypto-v2_0_timestral_robust_C_r01 e247_crypto-v2_0_timestral_rolling_C_r01
