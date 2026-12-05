@@ -3548,3 +3548,22 @@ Runner `experiments/e266_e249_report.py`, deepfour. Outputs go to `results/repor
 **Reporting.** report_pdf/report_html over the six runs (block per target, common window, bear-market columns), plus a cumulative-payout plot. Stand-alone on the covered cohort; not a marginal-over-v2.0, routed or live claim. Free-vendor single snapshot, no historical vintages.
 
 **Launch.** `bash experiments/e267_volume_standardization.sh` (build, prefix audit, 6 arms, report), on deepfour as systemd-run unit `nmr-e267`. Output `results/reports/crypto/e267_volume_standardization/`.
+
+
+### E268: E266 momentum3 report updated with the finished LSTMs and Transformer (registered 2026-12-05)
+
+**Request.** The user attached the E266 report (`new-momentum-representation-report.pdf`, identical to `E249_rff_momentum3.pdf`) and asked: "update the attached report with the lstm and transformers we already have finished and rerun the ensembles part. update means add results to the plots and tables in the pdf not add new tables and plots."
+
+**Design.** Same generator, same sections, no new tables or plots. 13 rows are added to the 101, giving 114 on E206's common test sample (40,652 asset-dates, 297 dates, 2025-01-01..2026-02-19):
+- E246 LSTM per-asset and plain panel, each x MSE / CORR / PAYOUT;
+- E251 LSTM panel + FE and panel + EMB, each x MSE / CORR / PAYOUT;
+- E248 Transformer per-asset / PAYOUT.
+
+Each row is the 3-seed rank average. Rows are mapped from E246's `covered_keys` to E206 row ids by (ucid, date), and every network covers all 40,652 rows. E259 and E260 are still running and are excluded.
+
+The networks enter:
+- the every-model table, the cumulative plot and the heatmap (as new groups LSTM / Transformer);
+- the group, learner and head boxplots (new head `panel` for the plain panel LSTM);
+- the beam-search ensembles, re-run (width 100, k 1..10, full window and H1 -> H2).
+
+Runner `experiments/e266_e249_report.py` (edited), deepfour. Outputs go to `results/reports/crypto/e249_rff_momentum3/` and overwrite E266_* and `E249_rff_momentum3.pdf`. The 101-row PDF is kept as `E249_rff_momentum3_101rows.pdf`.

@@ -11,6 +11,9 @@ Universe (101 rows), every row E249's report scored, all on E206's common test s
   * 42 E258 rows: LightGBM / TabNet / MLP tuned from scratch on 4 TSFM + 2 RFF representations, per-asset A, panel + FE,
     and (MLP) panel + learned asset embedding
   * references: the 33-bin momentum ridge (E206) and the per-asset historical mean of final-fit labels
+  * 13 finished walk-forward sequence networks on the raw 33-bin momentum3 sequence (84 rows), 3-seed rank averages:
+    E246 LSTM per-asset / plain panel x MSE / CORR / PAYOUT, E251 LSTM panel + FE / panel + EMB x the same three
+    losses, E248 Transformer per-asset / PAYOUT (E259 / E260 are still running and are left out)
 Ensembles: equal-weight per-date rank averages, beam search (as E262) over sizes 1..10 on the full window (in-sample
 upper bound); the honest check runs the same search on the first half of the dates and reads its picks on the second.
 The H-standardization boxplot reads E206's 48 per-asset C / A ridge fits (4 TSFMs x 6 standardizations x 2 heads), a
@@ -40,13 +43,36 @@ OUT = W.ROOT
 E206 = W.E206
 TARGET = W.TARGET
 TSFM_NAME = {'timestral': 'Timestral', 't0': 't0', 'chronos2': 'Chronos-2', 'tabpfnts': 'TabPFN-TS'}
-HEAD = {'C': 'per-asset C', 'A': 'per-asset A', 'FE': 'panel + FE', 'EMB': 'panel + EMB'}
+HEAD = {'C': 'per-asset C', 'A': 'per-asset A', 'FE': 'panel + FE', 'EMB': 'panel + EMB', 'P': 'panel'}
 LEARNER = {'ridge': 'ridge', 'lgb': 'LightGBM', 'tabnet': 'TabNet', 'mlp': 'MLP'}
-GROUP_ORDER = ['Timestral', 't0', 'Chronos-2', 'TabPFN-TS', 'RFF', 'ROCKET', 'momentum ridge', 'asset mean']
+GROUP_ORDER = ['Timestral', 't0', 'Chronos-2', 'TabPFN-TS', 'RFF', 'ROCKET', 'LSTM', 'Transformer', 'momentum ridge', 'asset mean']
 COLORS = {'Timestral': '#1f77b4', 't0': '#ff7f0e', 'Chronos-2': '#2ca02c', 'TabPFN-TS': '#d62728', 'RFF': '#9467bd',
-          'ROCKET': '#8c564b', 'momentum ridge': '#7f7f7f', 'asset mean': '#000000'}
-HEAD_COLORS = {'per-asset C': '#1f77b4', 'panel + FE': '#d62728', 'per-asset A': '#2ca02c', 'panel + EMB': '#ff7f0e', '-': '#000000'}
-LEARNER_MARK = {'ridge': 'o', 'LightGBM': 's', 'TabNet': '^', 'MLP': 'D', '-': 'o'}
+          'ROCKET': '#8c564b', 'LSTM': '#e377c2', 'Transformer': '#17becf', 'momentum ridge': '#7f7f7f', 'asset mean': '#000000'}
+HEAD_COLORS = {'per-asset C': '#1f77b4', 'panel + FE': '#d62728', 'per-asset A': '#2ca02c', 'panel + EMB': '#ff7f0e', 'panel': '#9467bd', '-': '#000000'}
+LEARNER_MARK = {'ridge': 'o', 'LightGBM': 's', 'TabNet': '^', 'MLP': 'D', 'LSTM': 'v', 'Transformer': '*', '-': 'o'}
+CRYPTO = REPO/'results/reports/crypto'
+# finished walk-forward sequence networks: (architecture, head, loss, fit directory)
+NETS = ([('LSTM', h, l, CRYPTO/'e246_lstm_walkforward'/'fits'/f'lstm_{a}_{l}') for a, h in [('asset', 'A'), ('panel', 'P')]
+         for l in ['mse', 'corr', 'payout']]
+        + [('LSTM', h, l, CRYPTO/'e251_lstm_panel_fe'/'fits'/f'lstm_{a}_{l}') for a, h in [('panelfe', 'FE'), ('panelemb', 'EMB')]
+           for l in ['mse', 'corr', 'payout']]
+        + [('Transformer', 'A', 'payout', CRYPTO/'e248_transformer_walkforward'/'fits'/'tf_asset_payout')])
+
+
+def net_rows(base):
+    """E246-family predictions are keyed by E246's covered_keys position; map them to E206's row ids via (ucid, date)."""
+    k = pd.read_parquet(CRYPTO/'e246_lstm_walkforward'/'covered_keys.parquet')
+    k = pd.DataFrame(dict(ucid=k.ucid.astype(str).to_numpy(), date=pd.to_datetime(k.date).to_numpy(), krow=np.arange(len(k))))
+    b = pd.DataFrame(dict(row=base.row.to_numpy(), ucid=base.ucid.astype(str).to_numpy(), date=pd.to_datetime(base.date).to_numpy()))
+    b = b.merge(k, on=['ucid', 'date'], how='left')
+    out = {}
+    for arch, h, loss, path in NETS:
+        p = pd.read_parquet(path/'predictions.parquet').set_index('row').prediction
+        v = p.reindex(b.krow.fillna(-1).astype(int)).to_numpy()
+        out[f'{arch} · {HEAD[h].replace("panel + ", "panel ")} · {loss.upper()}'] = (
+            dict(group=arch, kind='sequence net', learner=arch, head=HEAD[h], standardization='-', width=np.nan),
+            pd.DataFrame(dict(row=b.row.to_numpy(), prediction=v)))
+    return out
 
 
 # ---------------------------------------------------------------- universe
@@ -85,6 +111,7 @@ def rows():
     P = W.Panel(); fitm = P.fit_rows('final')
     means = pd.Series(P.y[fitm]).groupby(P.assets[fitm]).mean()
     am = base[['row', 'ucid']].assign(prediction=base.ucid.map(means).to_numpy(float))
+    out.update(net_rows(base))
     out['asset mean'] = (dict(group='asset mean', kind='reference', learner='-', head='-', standardization='-', width=np.nan), am)
     return out, base, grid
 
@@ -286,7 +313,7 @@ def main(workers, beam):
 
     mod = t[t.kind != 'reference']
     boxes = []
-    groups = [grp for grp in GROUP_ORDER[:6] if (mod.group == grp).any()]
+    groups = [grp for grp in GROUP_ORDER[:8] if (mod.group == grp).any()]
     boxes.append(('Payout by representation group', 'Every non-reference row; colour = head, marker = learner.',
                   boxplot(mod, 'group', groups, 'Payout by representation group (colour = head, marker = learner)', OUT/'E266_box_group.png'),
                   'E266_box_group.png'))
@@ -295,14 +322,15 @@ def main(workers, beam):
     boxes.append(('TSFMs: payout by model', 'Each TSFM\'s recommended H through every learner and head (ridge C / A / FE, '
                   'LightGBM / TabNet A / FE, MLP A / FE / EMB): 10 rows per TSFM.',
                   boxplot(ts, 'group', tsfms, 'Payout by TSFM (all learners x heads)', OUT/'E266_box_tsfm.png'), 'E266_box_tsfm.png'))
-    learners = ['ridge', 'LightGBM', 'TabNet', 'MLP']
+    learners = ['ridge', 'LightGBM', 'TabNet', 'MLP', 'LSTM', 'Transformer']
     boxes.append(('Payout by learner', 'New view. Every non-reference row by the model fitted on the representation. Ridge carries '
-                  'the 45 RFF / ROCKET configurations and the 12 TSFM rows; the others carry E258\'s 6 representations.',
+                  'the 45 RFF / ROCKET configurations and the 12 TSFM rows; LightGBM / TabNet / MLP carry E258\'s 6 representations; '
+                  'LSTM / Transformer read the raw 33-bin momentum3 sequence (one row per head x loss).',
                   boxplot(mod, 'learner', learners, 'Payout by learner (colour = head, marker = learner)', OUT/'E266_box_learner.png'),
                   'E266_box_learner.png'))
-    heads = ['panel + FE', 'per-asset C', 'per-asset A', 'panel + EMB']
+    heads = ['panel + FE', 'per-asset C', 'per-asset A', 'panel + EMB', 'panel']
     boxes.append(('Payout by head', 'New view. Per-asset (C on the design-C concatenation, A on the asset\'s own representation) '
-                  'vs one pooled model with asset fixed effects (FE) or a learned asset embedding (EMB, MLP only).',
+                  'vs one pooled model with asset fixed effects (FE), a learned asset embedding (EMB: MLP, LSTM) or no asset part (panel: LSTM only).',
                   boxplot(mod, 'head', heads, 'Payout by head (colour = head, marker = learner)', OUT/'E266_box_head.png'),
                   'E266_box_head.png'))
     # learner x head on the same 6 representations (E258's), ridge included -- like for like
@@ -412,7 +440,8 @@ def main(workers, beam):
                  '<img src="E266_box_norm.png">' + box_norm.to_html(float_format=fmt5))
     html = (f'<html><head><meta charset="utf-8"><style>{css}</style></head><body>'
             '<h1>E249 — momentum3 representations: every model tried, and ensembles of up to 10 members</h1>'
-            f'<p>Every model tried in E249 / E250 / E258 on the momentum3 dataset (33 own-history momentum bins), scored on E206\'s '
+            f'<p>Every model tried in E249 / E250 / E258 on the momentum3 dataset (33 own-history momentum bins), plus the {int((mi.kind == "sequence net").sum())} '
+            'finished walk-forward sequence networks (E246 / E248 / E251) on the same data, scored on E206\'s '
             f'test window {dindex[0].date()}..{dindex[-1].date()} ({len(dates)} dates). Every row is on the same {len(g):,} '
             f'asset-dates (E206\'s common test universe). Nothing is refitted. H1 / H2 = the first {len(h1_days)} and last '
             f'{len(h2_days)} dates (H2 from {dindex[half].date()}).</p>'
@@ -421,8 +450,14 @@ def main(workers, beam):
             'RFF: random cosine features of the row\'s 33 bins (rbf / laplace, bandwidth multiple 1 or 2, D = 256 / 1024 / 4096; '
             '5-seed mean). ROCKET: random dilated causal kernels over the asset\'s trailing 256 rows (D = 256 / 1024 / 4096; 5-seed mean). '
             '<b>Learners.</b> ridge (E206 / E249 / E250) and, on 6 representations, LightGBM / TabNet / MLP tuned from scratch (E258). '
+            '<b>Sequence networks</b> (E246 / E248 / E251): an LSTM or Transformer reading each asset\'s last 84 rows of the 33 bins, '
+            'refitted walk-forward every 6 months (2025-01, 2025-07, 2026-01 cover this window), early stopping 150 / 15, trained on '
+            'MSE, -CORR or -PAYOUT (name suffix), 3-seed rank average; per-asset = an independent block per asset, panel = one shared '
+            'net with no asset part. The Transformer panel + FE / EMB (E259) and the 1000-epoch LSTMs (E260) are still running and '
+            'are not in this report. '
             '<b>Heads.</b> per-asset C = one model per asset on the design-C concatenation over training assets; per-asset A = one '
-            'model per asset on its own representation; panel + FE = one pooled model with asset fixed effects (within transform); '
+            'model per asset on its own representation; panel + FE = one pooled model with asset fixed effects (within transform for '
+            'ridge, a learned per-asset bias for the LSTM); '
             'panel + EMB = one pooled MLP with a learned asset embedding. References: the 33-bin momentum ridge and the per-asset '
             'historical mean of training labels.</p>'
             '<p>Payout = 0.1 CORR + proxy MMC (historical meta model) per date; sharpe.p = mean / population sd of daily payout; '

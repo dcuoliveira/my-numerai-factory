@@ -4499,3 +4499,11 @@ STUDIES["E267"] = {
  "runner":"experiments/e267_volume_standardization.sh","prefix":"e267_","scout_prefix":None,
  "models":["ridge","fe_ridge"],"expected_arms":6,"artifact_root":"results/reports/crypto/e267_volume_standardization",
 }
+
+
+STUDIES["E268"] = {
+ "title":"E266 momentum3 report updated with the 13 finished walk-forward sequence networks (E246/E251 LSTM, E248 Transformer); ensembles re-run",
+ "idea":"User attached the E266 report (E249_rff_momentum3.pdf) and asked to update it with the LSTMs and Transformers already finished and to rerun the ensembles, adding results to the existing plots and tables rather than new ones. Universe grows from 101 to 114 rows on E206's common test sample (40,652 asset-dates, 297 dates 2025-01-01..2026-02-19): + E246 LSTM per-asset / plain panel x MSE/CORR/PAYOUT, E251 LSTM panel+FE / panel+EMB x MSE/CORR/PAYOUT, E248 Transformer per-asset PAYOUT (3-seed rank averages, mapped from E246 covered_keys to E206 rows by (ucid,date); full coverage). E259/E260 (still running) excluded. No refitting. Beam search (width 100, k 1..10) re-run on the full window and on H1->H2. Writes OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/ (E266_* files and E249_rff_momentum3.pdf overwritten; the 101-row PDF kept as E249_rff_momentum3_101rows.pdf).",
+ "runner":"experiments/e266_e249_report.py","prefix":"e268_","scout_prefix":None,
+ "models":["chronos2","t0","timestral","tabpfnts","rff","rocket","ridge","lgb","tabnet","mlp","lstm","transformer","rank_blend"],"expected_arms":114,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
+}
