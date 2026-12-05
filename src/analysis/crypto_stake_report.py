@@ -1091,7 +1091,12 @@ def build(live, rates, built, slot_of):
     # sqrt(365 / 20), not sqrt(365) -- the daily-round cadence does not make a
     # round a daily return. Rounds open daily and overlap, so this is a
     # level-and-noise summary, not an independent-sample statistic.
-    def realised_sharpe(rows):
+    #
+    # round_stats returns (mean per-round return in %, Sharpe). The mean is the
+    # numerator of that Sharpe: every round weighs the same whatever its stake,
+    # so it can be positive while the NMR column -- money, which weighs rounds
+    # by stake -- is negative, whenever the bigger rounds did worse.
+    def round_stats(rows):
         by_round = {}
         for r in rows:
             if r["payout"] is None or not r["at_risk"]:
@@ -1100,9 +1105,10 @@ def build(live, rates, built, slot_of):
             slot[0] += r["payout"]
             slot[1] += r["at_risk"]
         rets = np.array([pay / stk for pay, stk in by_round.values() if stk])
+        mean = float(100 * rets.mean()) if len(rets) else None
         if len(rets) < 3 or rets.std() == 0:
-            return None
-        return float(rets.mean() / rets.std() * np.sqrt(ANNUAL_ROUNDS))
+            return mean, None
+        return mean, float(rets.mean() / rets.std() * np.sqrt(ANNUAL_ROUNDS))
 
     # Calendar days from the first stake in the window (the earliest round
     # opened) to the report date. Unlike Rounds, this counts the gaps: a pause
@@ -1117,11 +1123,11 @@ def build(live, rates, built, slot_of):
 
     ctx_returns = [
         ("1-day change", "last scoring day, reconstructed from the daily paths",
-         day_pl, rpct(day_pl)) + count(day_rows) + (None, None),
+         day_pl, rpct(day_pl)) + count(day_rows) + (None, None, None),
         ("Return YTD", "rounds opened in %d" % year, ytd_pl, rpct(ytd_pl))
-        + count(ytd_rows_all) + (days_since_first(ytd_rows_all), realised_sharpe(ytd_rows_all)),
+        + count(ytd_rows_all) + (days_since_first(ytd_rows_all),) + round_stats(ytd_rows_all),
         ("Return since inception", "every round ever staked", incep_pl, rpct(incep_pl))
-        + count(all_rows) + (days_since_first(all_rows), realised_sharpe(all_rows)),
+        + count(all_rows) + (days_since_first(all_rows),) + round_stats(all_rows),
     ]
 
     def fiat(value, rate, digits=2, sign=False):
@@ -1270,15 +1276,17 @@ def build(live, rates, built, slot_of):
 
     rt = ['<table class="data"><tr><th class="l">Window</th><th>Rounds</th>'
           '<th>Stakes</th><th>Days since 1st stake</th><th>NMR</th><th>% of stake</th>'
-          '<th>Sharpe (ann.)</th><th class="l">what it counts</th></tr>']
-    for name, note, value, percent, n_rnd, n_pos, first, sharpe in ctx_returns:
+          '<th>Mean % / round</th><th>Sharpe (ann.)</th><th class="l">what it counts</th></tr>']
+    for name, note, value, percent, n_rnd, n_pos, first, mean_ret, sharpe in ctx_returns:
         days_cell = ("&mdash;" if first is None else
                      '<span title="first stake opened %s">%d</span>' % (first[0], first[1]))
         rt.append('<tr><td class="l"><strong>%s</strong></td><td>%d</td><td>%d</td><td>%s</td>'
                   '<td class="%s">%s</td><td class="%s">%+.2f</td><td class="%s">%s</td>'
-                  '<td class="l" style="color:#5f6368;font-weight:400">%s</td></tr>'
+                  '<td class="%s">%s</td><td class="l" style="color:#5f6368;font-weight:400">%s</td></tr>'
                   % (name, n_rnd, n_pos, days_cell, klass(value), signed(value), klass(percent),
-                     percent, klass(sharpe or 0.0),
+                     percent, klass(mean_ret or 0.0),
+                     "&mdash;" if mean_ret is None else "%+.2f" % mean_ret,
+                     klass(sharpe or 0.0),
                      "&mdash;" if sharpe is None else "%+.2f" % sharpe,
                      note if first is None else "%s; first stake %s" % (note, first[0])))
     rt.append("</table>")
@@ -1291,7 +1299,11 @@ def build(live, rates, built, slot_of):
         "is undocumented. <em>Rounds</em> counts distinct tournament rounds; <em>Stakes</em> "
         "counts staked positions, one per model per round. <em>Days since 1st stake</em> is "
         "calendar days from the earliest round opened in the window to the report date; it "
-        "counts gaps, so it exceeds Rounds if staking ever paused. <em>Sharpe (ann.)</em> is the realised "
+        "counts gaps, so it exceeds Rounds if staking ever paused. <em>Mean %% / round</em> is "
+        "the average of the book's per-round %% return (that round's summed payout over its summed "
+        "stake, priced rounds only) &mdash; the numerator of the Sharpe. Every round counts once "
+        "whatever its stake, while <em>NMR</em> is money and weighs rounds by stake, so the two "
+        "differ in sign whenever the larger rounds did worse. <em>Sharpe (ann.)</em> is the realised "
         "Sharpe of the book's per-round return (summed payout over summed stake, priced rounds "
         "only, std ddof=0), annualised by &radic;(365/20) because each round is a ~20-day holding "
         "period; rounds overlap, so read it as a summary, not a significance test. A single "
@@ -1299,11 +1311,12 @@ def build(live, rates, built, slot_of):
         % (num(risk, 2), drift))
 
     returns_body = "".join(
-        "\n %-22s %s NMR (%+.2f%% of stake, %d rounds / %d stakes%s%s)"
+        "\n %-22s %s NMR (%+.2f%% of stake, %d rounds / %d stakes%s%s%s)"
         % (name, signed(value), percent, n_rnd, n_pos,
            "" if first is None else ", %d days since first stake %s" % (first[1], first[0]),
+           "" if mean_ret is None else ", mean %+.2f%% per round" % mean_ret,
            "" if sharpe is None else ", Sharpe %+.2f ann." % sharpe)
-        for name, _, value, percent, n_rnd, n_pos, first, sharpe in ctx_returns)
+        for name, _, value, percent, n_rnd, n_pos, first, mean_ret, sharpe in ctx_returns)
     ctx["top_text"] = ctx["top_text"].replace("\n\nRates:", returns_body + "\n\nRates:", 1)
     ctx["plain_text"] = ctx["plain_text"].replace("\n\nRates:", returns_body + "\n\nRates:", 1)
 
