@@ -3383,3 +3383,25 @@ Output: `results/reports/crypto/e260_lstm_panel_fe_1k/`; reported in `results/re
 - Momentum3 feature ridge > per-asset mean ≈ best panel FE TSFM rows (rolling) > per-asset design-C TSFM rows > v2.0 feature ridge.
 - Rolling standardization is the one norm choice that is best on the full window and best under FE on both parts.
 - No TSFM representation beats the per-asset intercept over 480 dates.
+
+### E262: v2.0 representations report, refactored, with ensembles of up to 10 members (registered 2026-12-05)
+
+**Request.** "Refactor the v2.0 representations pdf report":
+- a table of every model tried;
+- cumulative payout of everything, and a correlation heatmap between everything;
+- payout boxplots by representation group, by standardization type, and by TSFM;
+- ensembles of every model tried with up to 10 elements, in a table with the best standalone, plus the cumulative payout of the top 5 ensembles and the top 5 standalone.
+
+**Design.** E261's predictions (full window 2025-01-01..2026-11-03), no refitting. 112 rows on one common sample:
+- the 32 TSFM × norm rows on the per-asset C head;
+- the same 32 on E254's panel + FE head;
+- E255's 45 RFF/ROCKET rows (15 configurations × heads C/A/FE, 5-seed means);
+- references: the per-asset feature ridge, the panel FE feature ridge and the per-asset historical mean.
+
+Scoring uses E247's scorer (E150 `matrix_scores`) on equal-weight per-date rank blends. Singletons are checked against E247's `daily_scores`.
+
+**Ensembles.** C(112, 10) is about 4e13, so the search is a beam search: width 100, sizes 1..10, each step extending every kept blend by every row.
+- It runs on the full window, which gives an in-sample upper bound.
+- As the honest check, the same search runs on E247's window only (2025-01-01..2026-02-19). Its top picks and the best standalone chosen there are then read on E256's forward window (2026-02-20..2026-11-03).
+
+**Outputs.** `results/reports/crypto/e262_v20_representations/`, PDF `E262_v20_representations.pdf`.

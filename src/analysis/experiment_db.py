@@ -4451,3 +4451,11 @@ STUDIES["E261"] = {
  "runner":"experiments/e261_full_sample.py (E247_VARIANT=full)","prefix":"e261_","scout_prefix":None,
  "models":["chronos2","t0","timestral","tabpfnts","ridge","rff","rocket"],"expected_arms":33,"artifact_root":"results/reports/crypto/e261_v20_tsfm_full",
 }
+
+
+STUDIES["E262"] = {
+ "title":"v2.0 representations report, refactored: every model tried on E261's full window, grouped boxplots, and rank-blend ensembles of up to 10 members",
+ "idea":"User asks to refactor the v2.0 representations PDF: a table of every model tried, cumulative payout of everything, a daily-payout correlation heatmap, payout boxplots by representation group (Timestral/t0/Chronos-2/TabPFN-TS/RFF/ROCKET/references), by H standardization and by TSFM, then ensembles of every model with up to 10 members (table with the best standalone, cumulative payout of the top 5 ensembles and top 5 standalone). Universe: 112 rows on E261's 2025-01-01..2026-11-03 window (32 TSFM x norm per-asset C, 32 panel+FE, 45 RFF/ROCKET seed-averaged rows on heads C/A/FE, per-asset and panel-FE feature ridge, per-asset historical mean), one common sample. No refitting. Ensembles: equal-weight per-date rank average, beam search (width 100) over sizes 1..10 on the full window (in-sample upper bound) and, as the honest check, the same search on E247's window (to 2026-02-19) with its picks read on E256's forward window. Scorer: E150 matrix_scores (E247's). Writes OUTSIDE results/metrics: results/reports/crypto/e262_v20_representations/ (PDF E262_v20_representations.pdf).",
+ "runner":"experiments/e262_v20_representations.py (E247_VARIANT=full)","prefix":"e262_","scout_prefix":None,
+ "models":["chronos2","t0","timestral","tabpfnts","ridge","rff","rocket","rank_blend"],"expected_arms":112,"artifact_root":"results/reports/crypto/e262_v20_representations",
+}

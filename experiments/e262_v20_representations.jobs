@@ -1,0 +1,2 @@
+# E262: refactored v2.0 representations report + beam-100 ensemble search (up to 10 members), full window and E247-window check
+cores=9 ram=48 name=e262_report -- env E247_VARIANT=full python3 -u experiments/e262_v20_representations.py --workers 9 --beam 100
