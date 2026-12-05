@@ -3447,3 +3447,15 @@ Scoring uses E247's scorer (E150 `matrix_scores`) on equal-weight per-date rank 
 - **Adversarial validation.** The domain-classifier AUC between the trailing 250 dates and the post-train live window (22 dates) is 0.840. The 76 historical windows have median 0.814, max 0.906, which puts live at the 76th percentile. Any month is ~0.8 separable from its past, so raw AUC is meaningless without this null. Live separation comes from momentum_20d/bollinger_20d co-ranking. The window before it came from momentum_60d.
 - **Shift does not predict payout.** Of 40 NW lag-20 tests (5 shift series x same-day/forward-20 payout x 4 slots), 3 reach |t| >= 2, and the signs disagree across slots. The window-AUC vs window-payout Spearman ranges -0.23..+0.17 over 24–26 windows.
 - **Verdict.** These are monitors only, not stake or risk signals. A domain-classifier importance-weighting correction is untested and would be its own study.
+
+### E264: submitted slots' sharpe.p in covariate-shift vs normal periods (registered 2026-12-05)
+
+**Request.** "Take all the 26 models we are submitting predictions and compute sharpe.p for the periods classified as covariate shifts and normal periods."
+
+**Design.** Slots are `registry.ORDER` minus `NOT_SUBMITTED` (26), each with its `slots.slot_series` payout. Shift labels come from E263's feature-only series:
+- primary: `corr_dist_z >= 1`;
+- sensitivity: `corr_dist_z >= 1.5`, and domain-classifier window AUC >= its historical median.
+
+The E263 z >= 2 threshold leaves only 5 dates inside the slots' backtests (the Sep 2026 break comes after them), which is why the primary label is z >= 1. Each slot is scored on its native window and on the common window (2025-01-01..2026-02-19, all 26 present), giving p.sharpe, payout and n per regime, plus a Newey-West lag-20 t on the shift-minus-normal payout gap.
+
+**Runner.** `experiments/e264_shift_regime_sharpe.py`, on deepfour. Output in `results/reports/crypto/e264_shift_regime_sharpe/`.

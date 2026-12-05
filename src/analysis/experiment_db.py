@@ -4467,3 +4467,11 @@ STUDIES["E263"] = {
  "runner":"experiments/e263_covariate_shift.py","prefix":"e263_","scout_prefix":None,
  "models":["lgb_domain_classifier"],"expected_arms":0,"artifact_root":"results/reports/crypto/e263_covariate_shift",
 }
+
+
+STUDIES["E264"] = {
+ "title":"Submitted slots' sharpe.p in covariate-shift vs normal periods (E263 shift labels)",
+ "idea":"User asks to take every submitted slot (ORDER minus NOT_SUBMITTED, 26 on 2026-12-05) and compute sharpe.p separately on the periods E263 classifies as covariate shift and on normal periods. Labels are feature-only (no targets): primary corr_dist_z >= 1 (per-date Spearman-matrix distance to the trailing 250 dates, z-scored on its own history); sensitivity corr_dist_z >= 1.5, and domain-classifier window AUC >= its historical median. Each slot is scored on its own native window and on the common window where all 26 exist; the payout gap gets a Newey-West lag-20 t. No fits. Writes OUTSIDE results/metrics: results/reports/crypto/e264_shift_regime_sharpe/.",
+ "runner":"experiments/e264_shift_regime_sharpe.py","prefix":"e264_","scout_prefix":None,
+ "models":["slots"],"expected_arms":0,"artifact_root":"results/reports/crypto/e264_shift_regime_sharpe",
+}
