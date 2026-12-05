@@ -4475,3 +4475,11 @@ STUDIES["E264"] = {
  "runner":"experiments/e264_shift_regime_sharpe.py","prefix":"e264_","scout_prefix":None,
  "models":["slots"],"expected_arms":0,"artifact_root":"results/reports/crypto/e264_shift_regime_sharpe",
 }
+
+
+STUDIES["E265"] = {
+ "title":"Does covariate shift explain the poor provisional live rounds (1391-1409)? Shift measures vs concept drift, live and backtest",
+ "idea":"User asks whether covariate shift explains the recent poor provisional performance, exploring different shift measures, model performance and backtests. Live rounds 1391-1409 (live dates 2026-11-03..11-27) average CORR ~0 and MMC ~-0.04 across the 25-26 submitted slots, after resolved rounds 1355-1389 at CORR 0.1-0.35. No fallbacks in those rounds (every slot source 'model'). Design: (1) size of the drop vs the backtest distribution of rolling 19-round means; (2) a spot-price proxy target, close(D+2)->close(min(D+30,last)) rank-binned, validated against target_binned_return_20 where resolved and against the API's provisional CORR on the live predictions in results/live/<round>/; the meta model scored on the same proxy; (3) shift measures per date on train+live features: E263 corr_dist_z and domain AUC, a kNN novelty score, cross-sectional feature turnover, and an importance-weighted (domain-classifier odds) expected CORR of every slot's backtest under the live window's covariate distribution; (4) the rival explanation, conditional-law (concept) drift: per-feature ICs in the live window vs history, and the cosine between each date's IC vector and the historical mean IC vector; horse race of shift measures vs IC alignment in explaining backtest CORR. No model fits for submission. Writes OUTSIDE results/metrics: results/reports/crypto/e265_shift_explains_live/.",
+ "runner":"experiments/e265_shift_explains_live.py","prefix":"e265_","scout_prefix":None,
+ "models":["slots","lgb_domain_classifier"],"expected_arms":0,"artifact_root":"results/reports/crypto/e265_shift_explains_live",
+}
