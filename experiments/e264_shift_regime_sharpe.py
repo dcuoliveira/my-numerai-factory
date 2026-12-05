@@ -79,6 +79,7 @@ def series(name):
     corr = charged_corr(f)
     out = pd.DataFrame({"corr": corr})
     out["payout"] = (0.1 * corr + f["mmc"]).where(f["mmc"].notna())
+    out["mmc"] = f["mmc"]
     return out, target_of("crypto", model, run)
 
 
@@ -97,6 +98,7 @@ def regime_rows(name, s, tgt, lab, label, window):
         row["n_pay_%s" % k] = len(p)
         row["payout_%s" % k] = sp["mean"]
         row["p.sharpe_%s" % k] = sp["sharpe"]
+        row["MMC_%s" % k] = j.loc[m, "mmc"].dropna().mean()
     jc = j.dropna(subset=["corr"])
     row["dCORR"], row["t_dCORR"] = nw_gap_t(jc["corr"], jc[label])
     jp = j.dropna(subset=["payout"])
@@ -131,30 +133,40 @@ def fmt(t, cols):
     return t.to_html(index=False, border=0, float_format=lambda x: "%.4f" % x)
 
 
-def plot(tables):
+PLOTS = [("p.sharpe", "p.sharpe (0.1*CORR + MMC, meta-model sample)"),
+         ("MMC", "mean MMC (meta-model sample)"),
+         ("CORR", "mean CORR (every resolved period)")]
+LABEL_NAMES = {"z1": "corr_dist_z >= 1", "auc": "domain-AUC window >= median"}
+
+
+def plot(tables, metric, title, label):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     fig, axes = plt.subplots(1, 2, figsize=(13, 7))
     for ax, w in zip(axes, ("native", "common")):
-        t = tables[("z1", w)].sort_values("p.sharpe_normal")
+        t = tables[(label, w)].sort_values("%s_normal" % metric)
         y = np.arange(len(t))
-        ax.barh(y - .2, t["p.sharpe_normal"], .4, label="normal")
-        ax.barh(y + .2, t["p.sharpe_shift"], .4, label="shift (corr_dist_z >= 1)")
+        ax.barh(y - .2, t["%s_normal" % metric], .4, label="normal")
+        ax.barh(y + .2, t["%s_shift" % metric], .4, label="shift (%s)" % LABEL_NAMES[label])
         ax.set_yticks(y)
         ax.set_yticklabels(t.slot, fontsize=7)
-        ax.set_title("p.sharpe by regime, %s window" % w)
+        ax.set_title("%s by regime, %s window" % (title, w), fontsize=10)
         ax.legend(fontsize=8)
     fig.tight_layout()
-    p = os.path.join(OUT, "e264_psharpe_regimes.png")
+    p = os.path.join(OUT, "e264_%s_%s.png" % (metric.replace(".", ""), label))
     fig.savefig(p, dpi=110)
+    plt.close(fig)
     return base64.b64encode(open(p, "rb").read()).decode()
 
 
 def report(tables, lab):
-    png = plot(tables)
+    figs = "".join(
+        '<h3>%s: %s</h3><figure><img style="width:100%%" src="data:image/png;base64,%s"></figure>'
+        % (LABEL_NAMES[label], title, plot(tables, metric, title, label))
+        for label in ("z1", "auc") for metric, title in PLOTS)
     cols = ["slot", "tgt", "staked", "n_shift", "n_normal", "CORR_shift", "CORR_normal", "dCORR", "t_dCORR",
-            "c.sharpe_shift", "c.sharpe_normal", "p.sharpe_shift", "p.sharpe_normal",
+            "c.sharpe_shift", "c.sharpe_normal", "MMC_shift", "MMC_normal", "p.sharpe_shift", "p.sharpe_normal",
             "payout_shift", "payout_normal", "dpay", "t_dpay"]
     lines = []
     for (label, w), t in tables.items():
@@ -184,7 +196,10 @@ SACI_03 is scored on the 60-day label (<code>tgt</code> 60). $ = staked.</p>
 <h2>Summary</h2>
 <table><tr><th>label</th><th>window</th><th>median n shift / normal</th><th>p.sharpe lower in shift</th><th>CORR lower in shift</th>
 <th>median p.sharpe shift</th><th>median p.sharpe normal</th><th>t_dpay &le; -2</th><th>t_dCORR &le; -2</th></tr>{''.join(lines)}</table>
-<figure><img style="width:100%" src="data:image/png;base64,{png}"></figure>
+<p><b>BMC.</b> No separate BMC panel. In Numerai Crypto the repo's BMC reference (<code>load_reference</code>) IS the published meta model,
+so the stored <code>bmc</code> series equals <code>mmc</code> exactly (max |bmc - mmc| = 0). Its sample is also the meta-model sample, because no slot has a
+forecast on dates before the meta model. A BMC on a longer window would need both a non-meta benchmark and slot forecasts before 2024-07-25, which means refitting the slots.</p>
+<h2>Regime bars</h2>{figs}
 <h2>Per slot (sorted by p.sharpe in normal periods)</h2>{''.join(sections)}
 </body></html>"""
     p = os.path.join(OUT, "E264_shift_regime_sharpe.html")
