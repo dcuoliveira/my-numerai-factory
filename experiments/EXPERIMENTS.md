@@ -3500,3 +3500,24 @@ The E263 z >= 2 threshold leaves only 5 dates inside the slots' backtests (the S
 - **Crash alone does not explain it.** Backtest dates with BTC down > 20% over the target window: book CORR 0.140 (n 29), near the mean; the current BTC bear leg began 2026-09-21 and its first half carried the best live rounds.
 - **Caveat: the spot-price proxy (close(D+2)->close(D+30), Spearman 0.79 with the target) reads HIGH in the episode** (rounds 1391-1392: 0.111 vs 0.056 true), so the verdict leans on the true target, the API scores and the backtests; proxy episode ICs agree in direction with the onset's true ICs.
 - **Implication.** Do not reweight training toward live covariates or gate on shift monitors; they point at historically good dates. The exposure to watch is volume/liquidity, and the warning signal is the realized feature payoff on recently resolved dates.
+
+### E266: E249 report rebuilt in E262's layout, with ensembles of up to 10 members (registered 2026-12-05)
+
+**Request.** The user attached E262_v20_representations.pdf and asked: "Replace everything in the latest E249 report with the tables and plots and ensembles of the attached. use evertyhing we have tried in the latest E249 into this new version. add nay boxplots you may think are worth adding."
+
+**Design.** No refitting. 101 rows on E206's common test sample (40,652 asset-dates, 297 dates, 2025-01-01..2026-02-19):
+- TSFM ridge heads at the recommended H: per-asset C and A (E206), panel + FE (E250);
+- E249's 45 RFF / ROCKET ridge rows (5-seed means);
+- E258's 42 LightGBM / TabNet / MLP rows;
+- references: the 33-bin momentum ridge and the per-asset historical mean.
+
+Sections follow E262: every-model table, cumulative payout of everything, daily-payout correlation heatmap, boxplots, beam-search ensembles (width 100, sizes 1..10), top 5 ensembles vs top 5 standalone.
+
+Boxplots:
+- E262's group and TSFM views;
+- new views by learner, by head, learner x head on E258's six representations, and RFF / ROCKET by generator x width;
+- H standardization, read from E206's 48 per-asset ridge fits, since the universe holds one standardization per TSFM.
+
+Momentum3 has no clean forward window, so the honest check runs the beam search on the first half of the dates and reads the picks on the second.
+
+Runner `experiments/e266_e249_report.py`, deepfour. Outputs go to `results/reports/crypto/e249_rff_momentum3/` (E266_* tables and figures). The new layout replaces `E249_rff_momentum3.pdf`. The old E249 scorer page now writes `E249_rff_momentum3_legacy.html`.

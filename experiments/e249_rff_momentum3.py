@@ -809,7 +809,7 @@ def score(wait):
             '<img style="height:180mm" src="E249_corr_predictions.png">'
             '<p>Descriptive comparison on a test window already inspected by E206-E248; pretrained checkpoints may overlap it. '
             'Development-only, no live-parity claim. Per-seed scores: E249_seed_scores.csv.</p></body></html>')
-    page = ROOT/'E249_rff_momentum3.html'; page.write_text(html)
+    page = ROOT/'E249_rff_momentum3_legacy.html'; page.write_text(html)
     subprocess.run(['ssh', '-o', 'BatchMode=yes', 'lovelace', '/home/danielco/miniconda3/bin/python3',
                     str(REPO/'src/analysis/html_pdf.py'), str(page)], check=True, timeout=900)
     save(ROOT/'COMPLETE.json', dict(rows=len(table), dates=len(dates), common_rows=len(common), parity=parity,

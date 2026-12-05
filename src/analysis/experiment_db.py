@@ -4483,3 +4483,11 @@ STUDIES["E265"] = {
  "runner":"experiments/e265_shift_explains_live.py","prefix":"e265_","scout_prefix":None,
  "models":["slots","lgb_domain_classifier"],"expected_arms":0,"artifact_root":"results/reports/crypto/e265_shift_explains_live",
 }
+
+
+STUDIES["E266"] = {
+ "title":"E249 report rebuilt in E262's layout: every momentum3 model tried (E249/E250/E258), grouped boxplots, rank-blend ensembles of up to 10 members",
+ "idea":"User asks to replace the E249 report with E262's tables, plots and ensembles, using everything tried in E249, plus any worthwhile boxplots. Universe: 101 rows on E206's common test sample (40,652 asset-dates, 297 dates 2025-01-01..2026-02-19): TSFM recommended-H ridge C/A/FE (E206/E250), 45 RFF/ROCKET ridge rows (E249, 5-seed means), 42 E258 LightGBM/TabNet/MLP rows (A/FE/EMB), momentum ridge and per-asset mean. No refitting. Boxplots by group, TSFM, learner, head, learner x head (same 6 reps), RFF/ROCKET width, and H standardization from E206's 48 per-asset ridge fits. Ensembles: equal-weight per-date rank blends, beam search (width 100) sizes 1..10 on the full window (upper bound) and on H1 read on H2 (honest check). Writes OUTSIDE results/metrics: results/reports/crypto/e249_rff_momentum3/ (E266_* files; replaces E249_rff_momentum3.pdf).",
+ "runner":"experiments/e266_e249_report.py","prefix":"e266_","scout_prefix":None,
+ "models":["chronos2","t0","timestral","tabpfnts","rff","rocket","ridge","lgb","tabnet","mlp","rank_blend"],"expected_arms":101,"artifact_root":"results/reports/crypto/e249_rff_momentum3",
+}
