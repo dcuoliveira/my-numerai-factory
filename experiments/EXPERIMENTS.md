@@ -3317,6 +3317,17 @@ Scoring: E249's scorer on E206's 40,652 common test rows and 297 dates. The rows
 
 Runner `experiments/e258_nonlinear_heads.py --rep <rep> --model <lgb|tabnet|mlp> [--head ...] [--device cuda]`. Output `results/reports/crypto/e258_nonlinear_heads/fits/<rep>_<model>_<head>/`. Logs `logs/cluster/e258_*.out`.
 
+**Findings (2026-12-05), all 42 fits.** The 6 per-asset TabNet fits first died on a 1-row last batch (BatchNorm), which also left TabNet FE unrun. 0a66ea3 drops one row in that case, and all 12 TabNet fits were rerun. Payout on the 297 common test dates; t is paired Newey-West at lag 20.
+- **No nonlinear head beats the per-asset mean (0.0778).** The best is TabNet FE on RFF rbf, at 0.0785 (+0.0007, t +0.19 vs the mean; +0.0005, t +0.15 vs ridge FE on the same RFF). LightGBM FE on both RFFs ties the mean (0.0778 / 0.0777). Every TSFM row is below it: the best is chronos2 TabNet FE at 0.0700 (t −3.15 vs the mean).
+- **FE >> A again, for every learner.** A rows top out at 0.065 (LightGBM, RFF rbf).
+- **Against the matched ridge head:**
+  - Nonlinear FE rows are tied-to-worse; the exception is tabpfnts LightGBM FE, +0.0075 (t +2.01), which is still 0.061.
+  - Nonlinear A rows help only on the TSFMs, where ridge A was weak: LightGBM A on tabpfnts +0.032 (t +3.11), t0 +0.029 (t +2.87). They still land at 0.04, far below FE.
+  - The MLP is the weakest learner: per-asset MLP A is at or below ridge A everywhere.
+- **The MLP with asset embeddings fails.** Every EMB row pays between −0.015 and +0.012, with MMC ≤ 0.006, all t ≤ −2.95 vs the mean. A learned asset vector does not recover the fixed effect that the within transform imposes exactly.
+- **E257 ensembles with the 42 rows added (82-member pool, 91,881 blends):** the top blend is unchanged (momentum_ridge + RFF laplace d256 A + RFF laplace d4096 FE, 0.0838). The same split-half failure holds: the H1 pick pays 0.048 on H2 against the mean's 0.081 (t −4.45).
+- Verdict: **NO IMPROVEMENT.** Nonlinear learners on frozen TSFM/RFF states add nothing over the per-asset mean or the ridge FE head. Report: `results/reports/crypto/e249_rff_momentum3/E249_rff_momentum3.pdf` (E258 section).
+
 ### E259: Panel Transformer with EITHER asset fixed effects OR learnable asset embeddings, CORR / PAYOUT (registered 2026-12-04)
 
 User: "now train transformer with FE or emb and with CORR or payout. same dataset."
